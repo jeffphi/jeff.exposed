@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="robots" content="noindex, nofollow, noarchive" />
+  <title>Newcomer Explorer</title>
+  <meta name="description" content="Map of Santa Barbara Newcomers Club member addresses." />
+  <link rel="icon" href="/assets/Profile-J.jpg" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.css" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.Default.css" />
+  <style>
+    :root {
+      --bg: #fbf4ea;
+      --panel: #ffffff;
+      --text: #2b2420;
+      --muted: #7a6f63;
+      --line: #e9ddcb;
+      --accent: #c0522d;
+      --accent-soft: #f3e3d4;
+      --sky: #2f6f8f;
+      --sky-soft: #e4eef1;
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #1c1a17;
+        --panel: #272420;
+        --text: #f1e9dd;
+        --muted: #ab9f8f;
+        --line: #3a352e;
+        --accent: #e1794f;
+        --accent-soft: #3a2a21;
+        --sky: #6fb3d2;
+        --sky-soft: #22333a;
+      }
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    html,
+    body {
+      margin: 0;
+      padding: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+
+    main {
+      max-width: 1100px;
+      margin: 0 auto;
+      padding: 32px 16px 60px;
+    }
+
+    header.hero {
+      margin-bottom: 20px;
+    }
+
+    header.hero h1 {
+      margin: 0 0 6px;
+      font-size: clamp(1.7em, 5vw, 2.3em);
+    }
+
+    header.hero p {
+      margin: 0;
+      color: var(--muted);
+      font-size: 0.98rem;
+      line-height: 1.5;
+      max-width: 680px;
+    }
+
+    .stats {
+      margin: 10px 0 18px;
+      color: var(--sky);
+      font-size: 0.88rem;
+      font-weight: 500;
+    }
+
+    #map {
+      height: 72vh;
+      min-height: 420px;
+      width: 100%;
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      background: var(--panel);
+    }
+
+    .leaflet-popup-content-wrapper {
+      background: var(--panel);
+      color: var(--text);
+      border-radius: 10px;
+    }
+
+    .leaflet-popup-tip {
+      background: var(--panel);
+    }
+
+    .popup-address {
+      font-weight: 600;
+      margin-bottom: 4px;
+    }
+
+    .popup-people {
+      color: var(--muted);
+      font-size: 0.9rem;
+      line-height: 1.4;
+    }
+
+    footer {
+      margin-top: 24px;
+      padding-top: 16px;
+      border-top: 1px solid var(--line);
+      color: var(--muted);
+      font-size: 0.8rem;
+      line-height: 1.6;
+    }
+
+    footer a {
+      color: var(--sky);
+    }
+  </style>
+</head>
+
+<body>
+  <main>
+    <header class="hero">
+      <h1>Newcomer Explorer</h1>
+      <p>
+        An interactive map of Santa Barbara Newcomers Club member addresses,
+        built from the club roster. Zoom and pan to explore; click a pin
+        to see who lives there.
+      </p>
+    </header>
+
+    <div class="stats" id="stats"></div>
+
+    <div id="map"></div>
+
+    <footer>
+      Member list only &mdash; not indexed, not linked from the site.
+      Something off with the map? <a href="mailto:jeffphi@gmail.com">Let me know</a>.
+    </footer>
+  </main>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js"></script>
+  <script>
+    async function init() {
+      const map = L.map("map", { scrollWheelZoom: true }).setView([34.42, -119.75], 12);
+
+      L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+        maxZoom: 19,
+        attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors',
+      }).addTo(map);
+
+      const statsEl = document.getElementById("stats");
+
+      let locations = [];
+      try {
+        const res = await fetch("/newcomer-explorer/data.json");
+        locations = await res.json();
+      } catch (err) {
+        statsEl.textContent = "Couldn't load member data.";
+        return;
+      }
+
+      const cluster = L.markerClusterGroup({ maxClusterRadius: 50 });
+      let peopleCount = 0;
+
+      locations.forEach((loc) => {
+        peopleCount += loc.people.length;
+        const marker = L.marker([loc.lat, loc.lng]);
+        const peopleHtml = loc.people.map((p) => `<div>${p}</div>`).join("");
+        marker.bindPopup(
+          `<div class="popup-address">${loc.address}</div><div class="popup-people">${peopleHtml}</div>`
+        );
+        cluster.addLayer(marker);
+      });
+
+      map.addLayer(cluster);
+
+      if (locations.length) {
+        map.fitBounds(cluster.getBounds(), { padding: [20, 20] });
+      }
+
+      statsEl.textContent = `${peopleCount} members across ${locations.length} addresses`;
+    }
+
+    init();
+  </script>
+</body>
+
+</html>
