@@ -111,6 +111,71 @@
       line-height: 1.4;
     }
 
+    .popup-sale {
+      margin-top: 6px;
+      padding-top: 6px;
+      border-top: 1px solid var(--line);
+      font-size: 0.85rem;
+      color: var(--text);
+    }
+
+    .price-dot {
+      border-radius: 50%;
+      box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.9);
+    }
+
+    .legend {
+      position: absolute;
+      bottom: 24px;
+      left: 24px;
+      z-index: 500;
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      padding: 10px 12px;
+      font-size: 0.78rem;
+      color: var(--muted);
+      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.15);
+    }
+
+    .legend .legend-title {
+      font-weight: 600;
+      color: var(--text);
+      margin-bottom: 6px;
+    }
+
+    .legend .gradient-bar {
+      width: 140px;
+      height: 10px;
+      border-radius: 5px;
+      margin-bottom: 4px;
+    }
+
+    .legend .gradient-labels {
+      display: flex;
+      justify-content: space-between;
+      font-size: 0.72rem;
+    }
+
+    .legend .legend-nodata {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      margin-top: 8px;
+    }
+
+    .legend .nodata-dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: #9c9c9c;
+      flex: none;
+    }
+
+    #map-wrap {
+      position: relative;
+    }
+
     footer {
       margin-top: 24px;
       padding-top: 16px;
@@ -139,10 +204,23 @@
 
     <div class="stats" id="stats"></div>
 
-    <div id="map"></div>
+    <div id="map-wrap">
+      <div id="map"></div>
+      <div class="legend" id="legend" style="display:none;">
+        <div class="legend-title">Recent sale price</div>
+        <div class="gradient-bar" id="gradient-bar"></div>
+        <div class="gradient-labels" id="gradient-labels"></div>
+        <div class="legend-nodata">
+          <span class="nodata-dot"></span>
+          <span>No recent sale on file</span>
+        </div>
+      </div>
+    </div>
 
     <footer>
-      Member list only &mdash; not indexed, not linked from the site.
+      Member list only &mdash; not indexed, not linked from the site. Sale prices
+      are from Santa Barbara County Assessor transfer-tax records and only exist
+      for addresses that sold recently &mdash; most pins won't have one.
       Something off with the map? <a href="mailto:jeffphi@gmail.com">Let me know</a>.
     </footer>
   </main>
@@ -150,6 +228,49 @@
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js"></script>
   <script>
+    // Sequential single-hue (blue) ramp, light steps 100->700 — low to high magnitude.
+    const PRICE_RAMP = [
+      "#cce3fd", "#b6d5f8", "#9dc8f7", "#84b9f3", "#6aabf1",
+      "#519ced", "#338ced", "#257de0", "#2370cd", "#1b64be",
+      "#1757ac", "#0f4a96", "#0e3d7e",
+    ];
+    const NO_DATA_COLOR = "#9c9c9c";
+
+    function lerpColor(hexA, hexB, t) {
+      const a = [1, 3, 5].map((i) => parseInt(hexA.slice(i, i + 2), 16));
+      const b = [1, 3, 5].map((i) => parseInt(hexB.slice(i, i + 2), 16));
+      const c = a.map((v, i) => Math.round(v + (b[i] - v) * t));
+      return `rgb(${c[0]}, ${c[1]}, ${c[2]})`;
+    }
+
+    function makeColorScale(minPrice, maxPrice) {
+      const logMin = Math.log(minPrice);
+      const logMax = Math.log(maxPrice);
+      return function (price) {
+        const t = logMax === logMin ? 0 : (Math.log(price) - logMin) / (logMax - logMin);
+        const clamped = Math.max(0, Math.min(1, t));
+        const pos = clamped * (PRICE_RAMP.length - 1);
+        const i = Math.floor(pos);
+        const frac = pos - i;
+        if (i >= PRICE_RAMP.length - 1) return PRICE_RAMP[PRICE_RAMP.length - 1];
+        return lerpColor(PRICE_RAMP[i], PRICE_RAMP[i + 1], frac);
+      };
+    }
+
+    function dotIcon(color, radiusPx) {
+      const d = radiusPx * 2;
+      return L.divIcon({
+        className: "price-dot-wrap",
+        html: `<div class="price-dot" style="width:${d}px;height:${d}px;background:${color};"></div>`,
+        iconSize: [d, d],
+        iconAnchor: [d / 2, d / 2],
+      });
+    }
+
+    function formatPrice(n) {
+      return "$" + n.toLocaleString("en-US");
+    }
+
     async function init() {
       const map = L.map("map", { scrollWheelZoom: true }).setView([34.42, -119.75], 12);
 
@@ -169,15 +290,41 @@
         return;
       }
 
+      const priced = locations.filter((loc) => loc.salePrice);
+      let colorScale = () => NO_DATA_COLOR;
+      if (priced.length) {
+        const prices = priced.map((loc) => loc.salePrice);
+        const minPrice = Math.min(...prices);
+        const maxPrice = Math.max(...prices);
+        colorScale = makeColorScale(minPrice, maxPrice);
+
+        const legend = document.getElementById("legend");
+        legend.style.display = "block";
+        document.getElementById("gradient-bar").style.background =
+          `linear-gradient(to right, ${PRICE_RAMP.join(", ")})`;
+        document.getElementById("gradient-labels").innerHTML =
+          `<span>${formatPrice(minPrice)}</span><span>${formatPrice(maxPrice)}</span>`;
+      }
+
       const cluster = L.markerClusterGroup({ maxClusterRadius: 50 });
       let peopleCount = 0;
 
       locations.forEach((loc) => {
         peopleCount += loc.people.length;
-        const marker = L.marker([loc.lat, loc.lng]);
+        const hasPrice = !!loc.salePrice;
+        const color = hasPrice ? colorScale(loc.salePrice) : NO_DATA_COLOR;
+        const radius = hasPrice ? 7 : 5;
+        const marker = L.marker([loc.lat, loc.lng], { icon: dotIcon(color, radius) });
+
         const peopleHtml = loc.people.map((p) => `<div>${p}</div>`).join("");
+        let saleHtml = "";
+        if (loc.saleDate) {
+          saleHtml = loc.salePrice
+            ? `<div class="popup-sale">Sold ${loc.saleDate} for ${formatPrice(loc.salePrice)}</div>`
+            : `<div class="popup-sale">Sold ${loc.saleDate} (price not disclosed)</div>`;
+        }
         marker.bindPopup(
-          `<div class="popup-address">${loc.address}</div><div class="popup-people">${peopleHtml}</div>`
+          `<div class="popup-address">${loc.address}</div><div class="popup-people">${peopleHtml}</div>${saleHtml}`
         );
         cluster.addLayer(marker);
       });
@@ -188,7 +335,10 @@
         map.fitBounds(cluster.getBounds(), { padding: [20, 20] });
       }
 
-      statsEl.textContent = `${peopleCount} members across ${locations.length} addresses`;
+      const pricedCount = priced.length;
+      statsEl.textContent =
+        `${peopleCount} members across ${locations.length} addresses` +
+        (pricedCount ? ` — ${pricedCount} with a recent sale price on file` : "");
     }
 
     init();
