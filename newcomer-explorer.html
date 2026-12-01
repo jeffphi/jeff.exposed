@@ -176,6 +176,65 @@
       position: relative;
     }
 
+    .sales-table-section {
+      margin-top: 28px;
+    }
+
+    .sales-table-section h2 {
+      font-size: 1.1rem;
+      margin: 0 0 4px;
+    }
+
+    .sales-table-section .section-note {
+      margin: 0 0 12px;
+      color: var(--muted);
+      font-size: 0.85rem;
+    }
+
+    .table-wrap {
+      overflow-x: auto;
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      background: var(--panel);
+    }
+
+    table.sales-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.88rem;
+      white-space: nowrap;
+    }
+
+    table.sales-table th,
+    table.sales-table td {
+      text-align: left;
+      padding: 8px 14px;
+      border-bottom: 1px solid var(--line);
+    }
+
+    table.sales-table th {
+      color: var(--muted);
+      font-weight: 600;
+      font-size: 0.78rem;
+      text-transform: uppercase;
+      letter-spacing: 0.02em;
+    }
+
+    table.sales-table tbody tr:last-child td {
+      border-bottom: none;
+    }
+
+    table.sales-table td.price-cell {
+      font-weight: 600;
+      color: var(--sky);
+    }
+
+    table.sales-table td.price-cell.undisclosed {
+      font-weight: 400;
+      color: var(--muted);
+      font-style: italic;
+    }
+
     footer {
       margin-top: 24px;
       padding-top: 16px;
@@ -216,6 +275,24 @@
         </div>
       </div>
     </div>
+
+    <section class="sales-table-section">
+      <h2>Recent sales</h2>
+      <p class="section-note">Every address with a sale on file, highest price first.</p>
+      <div class="table-wrap">
+        <table class="sales-table">
+          <thead>
+            <tr>
+              <th>Address</th>
+              <th>Residents</th>
+              <th>Sale date</th>
+              <th>Price</th>
+            </tr>
+          </thead>
+          <tbody id="sales-table-body"></tbody>
+        </table>
+      </div>
+    </section>
 
     <footer>
       Member list only &mdash; not indexed, not linked from the site. Sale prices
@@ -339,6 +416,29 @@
       statsEl.textContent =
         `${peopleCount} members across ${locations.length} addresses` +
         (pricedCount ? ` — ${pricedCount} with a recent sale price on file` : "");
+
+      renderSalesTable(locations);
+    }
+
+    function renderSalesTable(locations) {
+      const withSale = locations
+        .filter((loc) => loc.saleDate)
+        .sort((a, b) => (b.salePrice || 0) - (a.salePrice || 0));
+
+      const tbody = document.getElementById("sales-table-body");
+      tbody.innerHTML = withSale
+        .map((loc) => {
+          const priceCell = loc.salePrice
+            ? `<td class="price-cell">${formatPrice(loc.salePrice)}</td>`
+            : `<td class="price-cell undisclosed">not disclosed</td>`;
+          return `<tr>
+            <td>${loc.address}</td>
+            <td>${loc.people.join(", ")}</td>
+            <td>${loc.saleDate}</td>
+            ${priceCell}
+          </tr>`;
+        })
+        .join("");
     }
 
     init();
