@@ -1,0 +1,574 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Tic Tac Takeover</title>
+  <meta name="description" content="A pass-and-play (or vs. computer) ultimate tic-tac-toe: win three mini-boards in a row to take over the big board." />
+  <link rel="icon" href="/assets/Profile-J.jpg" />
+  <style>
+    :root {
+      --bg: #fbf4ea;
+      --panel: #ffffff;
+      --text: #2b2420;
+      --muted: #7a6f63;
+      --line: #e9ddcb;
+      --accent: #c0522d;
+      --accent-soft: #f3e3d4;
+      --sky: #2f6f8f;
+      --sky-soft: #e4eef1;
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #1c1a17;
+        --panel: #272420;
+        --text: #f1e9dd;
+        --muted: #ab9f8f;
+        --line: #3a352e;
+        --accent: #e1794f;
+        --accent-soft: #3a2a21;
+        --sky: #6fb3d2;
+        --sky-soft: #22333a;
+      }
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    html,
+    body {
+      margin: 0;
+      padding: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+
+    main {
+      max-width: 640px;
+      margin: 0 auto;
+      padding: 32px 16px 60px;
+    }
+
+    header.hero h1 {
+      margin: 0 0 6px;
+      font-size: clamp(1.7em, 5vw, 2.3em);
+    }
+
+    header.hero p {
+      margin: 0 0 20px;
+      color: var(--muted);
+      font-size: 0.95rem;
+      line-height: 1.5;
+    }
+
+    header.hero p .x-label {
+      color: var(--accent);
+      font-weight: 700;
+    }
+
+    header.hero p .o-label {
+      color: var(--sky);
+      font-weight: 700;
+    }
+
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      align-items: center;
+      margin-bottom: 14px;
+    }
+
+    .seg {
+      display: inline-flex;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      overflow: hidden;
+    }
+
+    .seg button {
+      border: none;
+      background: var(--panel);
+      color: var(--text);
+      padding: 8px 14px;
+      font-size: 0.85rem;
+      cursor: pointer;
+      font-family: inherit;
+    }
+
+    .seg button + button {
+      border-left: 1px solid var(--line);
+    }
+
+    .seg button.active {
+      background: var(--sky);
+      color: #fff;
+      font-weight: 600;
+    }
+
+    .new-game-btn {
+      border: 1px solid var(--accent);
+      background: var(--accent-soft);
+      color: var(--accent);
+      padding: 8px 14px;
+      border-radius: 10px;
+      font-size: 0.85rem;
+      font-weight: 600;
+      cursor: pointer;
+      font-family: inherit;
+    }
+
+    .new-game-btn:hover {
+      filter: brightness(0.96);
+    }
+
+    .status {
+      margin: 4px 0 18px;
+      font-size: 1rem;
+      font-weight: 600;
+      min-height: 1.4em;
+    }
+
+    .status .x-label {
+      color: var(--accent);
+    }
+
+    .status .o-label {
+      color: var(--sky);
+    }
+
+    .board-wrap {
+      display: flex;
+      justify-content: center;
+    }
+
+    .meta-board {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 10px;
+      width: 100%;
+      max-width: 520px;
+    }
+
+    .mini-board {
+      position: relative;
+      background: var(--panel);
+      border: 2px solid var(--line);
+      border-radius: 10px;
+      padding: 5px;
+      transition: border-color 0.15s ease;
+    }
+
+    .mini-board.closed {
+      opacity: 0.6;
+    }
+
+    .mini-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 3px;
+    }
+
+    .mini-cell {
+      aspect-ratio: 1;
+      background: var(--bg);
+      border-radius: 4px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: 800;
+      font-size: clamp(0.8rem, 3.6vw, 1.2rem);
+      cursor: pointer;
+      user-select: none;
+    }
+
+    .mini-cell.x {
+      color: var(--accent);
+    }
+
+    .mini-cell.o {
+      color: var(--sky);
+    }
+
+    .mini-cell.empty.legal:hover {
+      background: var(--accent-soft);
+    }
+
+    .mini-cell.empty.illegal {
+      cursor: not-allowed;
+      opacity: 0.4;
+    }
+
+    .mini-cell.locked {
+      cursor: default;
+    }
+
+    .mini-overlay {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: clamp(2.2rem, 13vw, 3.6rem);
+      font-weight: 900;
+      border-radius: 10px;
+      background: var(--panel);
+      pointer-events: none;
+    }
+
+    .mini-overlay.x {
+      color: var(--accent);
+    }
+
+    .mini-overlay.o {
+      color: var(--sky);
+    }
+
+    .mini-overlay.draw {
+      color: var(--muted);
+      font-size: clamp(1.3rem, 6vw, 1.8rem);
+    }
+
+    footer {
+      margin-top: 28px;
+      padding-top: 16px;
+      border-top: 1px solid var(--line);
+      color: var(--muted);
+      font-size: 0.8rem;
+      line-height: 1.6;
+    }
+
+    footer a {
+      color: var(--sky);
+    }
+  </style>
+</head>
+
+<body>
+  <main>
+    <header class="hero">
+      <h1>Tic Tac Takeover</h1>
+      <p>
+        Nine tic-tac-toe boards in a 3&times;3 grid. <span class="x-label">X</span> goes
+        first and can start anywhere. Whichever square you mark determines which mini-board
+        your opponent must play in next &mdash; mark the top-right square of any board, and
+        they must play somewhere in the top-right board. Win a mini-board (three in a row on
+        it) to claim it; that board is then closed. If you're sent to a board that's already
+        won or full, you may play in any open board instead. Win three mini-boards in a row
+        to take over the big board and win the game.
+      </p>
+    </header>
+
+    <div class="controls">
+      <div class="seg" id="mode-seg">
+        <button data-mode="pass" class="active">Pass &amp; Play</button>
+        <button data-mode="computer">vs Computer</button>
+      </div>
+      <div class="seg" id="side-seg" style="display:none;">
+        <button data-side="X" class="active">Play X</button>
+        <button data-side="O">Play O</button>
+      </div>
+      <button class="new-game-btn" id="new-game-btn">New Game</button>
+    </div>
+
+    <div class="status" id="status"></div>
+
+    <div class="board-wrap">
+      <div class="meta-board" id="meta-board"></div>
+    </div>
+
+    <footer>
+      Based on a puzzle from <a href="https://thefundaypress.com" target="_blank" rel="noopener">The Funday Press</a>.
+      No scoring, just take over the big board.
+      <a href="mailto:jeffphi@gmail.com">Found a bug?</a>
+    </footer>
+  </main>
+
+  <script>
+    const LINES = [
+      [0, 1, 2], [3, 4, 5], [6, 7, 8],
+      [0, 3, 6], [1, 4, 7], [2, 5, 8],
+      [0, 4, 8], [2, 4, 6],
+    ];
+
+    const BOT_THINK_MS = 450;
+
+    const state = {
+      cells: [],       // cells[boardIdx][cellIdx] = 'X' | 'O' | null
+      boardWinner: [], // boardWinner[boardIdx] = 'X' | 'O' | 'draw' | null
+      activeBoard: null, // null = any open board is fair game
+      current: "X",
+      mode: "pass",
+      humanSide: "X",
+      gameOver: false,
+      winner: null, // 'X' | 'O' | 'draw'
+    };
+
+    function opponent(p) {
+      return p === "X" ? "O" : "X";
+    }
+
+    // Shared by mini-boards (cells are 'X'/'O'/null) and the meta-board
+    // (cells are 'X'/'O'/'draw'/null) -- a 'draw' entry never matches X or O,
+    // so it naturally blocks a three-in-a-row without needing separate logic.
+    function checkWinner(cells) {
+      for (const [a, b, c] of LINES) {
+        const v = cells[a];
+        if ((v === "X" || v === "O") && v === cells[b] && v === cells[c]) return v;
+      }
+      return null;
+    }
+
+    function isFull(cells) {
+      return cells.every((v) => v !== null);
+    }
+
+    function isBoardOpen(idx) {
+      return state.boardWinner[idx] === null;
+    }
+
+    function legalMovesForBoard(idx) {
+      if (!isBoardOpen(idx)) return [];
+      const moves = [];
+      state.cells[idx].forEach((v, i) => {
+        if (v === null) moves.push({ board: idx, cell: i });
+      });
+      return moves;
+    }
+
+    function getLegalMoves() {
+      if (state.activeBoard !== null && isBoardOpen(state.activeBoard)) {
+        return legalMovesForBoard(state.activeBoard);
+      }
+      const moves = [];
+      for (let b = 0; b < 9; b++) moves.push(...legalMovesForBoard(b));
+      return moves;
+    }
+
+    function isLegalMove(board, cell) {
+      if (!isBoardOpen(board)) return false;
+      if (state.cells[board][cell] !== null) return false;
+      if (state.activeBoard !== null && isBoardOpen(state.activeBoard)) {
+        return board === state.activeBoard;
+      }
+      return true;
+    }
+
+    function newGame() {
+      state.cells = Array.from({ length: 9 }, () => Array(9).fill(null));
+      state.boardWinner = Array(9).fill(null);
+      state.activeBoard = null;
+      state.current = "X";
+      state.gameOver = false;
+      state.winner = null;
+      clearTimeout(state.botTimer);
+      render();
+      maybeTriggerComputer();
+    }
+
+    function placeMove(board, cell, player) {
+      state.cells[board][cell] = player;
+
+      const miniWinner = checkWinner(state.cells[board]);
+      if (miniWinner) {
+        state.boardWinner[board] = miniWinner;
+      } else if (isFull(state.cells[board])) {
+        state.boardWinner[board] = "draw";
+      }
+
+      const overall = checkWinner(state.boardWinner);
+      if (overall) {
+        state.gameOver = true;
+        state.winner = overall;
+        render();
+        return;
+      }
+      if (state.boardWinner.every((v) => v !== null)) {
+        state.gameOver = true;
+        state.winner = "draw";
+        render();
+        return;
+      }
+
+      state.current = opponent(player);
+      state.activeBoard = isBoardOpen(cell) ? cell : null;
+      render();
+      maybeTriggerComputer();
+    }
+
+    function onCellClick(board, cell) {
+      if (state.gameOver) return;
+      if (state.mode === "computer" && state.current !== state.humanSide) return;
+      if (!isLegalMove(board, cell)) return;
+      placeMove(board, cell, state.current);
+    }
+
+    // --- A simple (not deeply-searching) heuristic bot ---
+    // Priority: win the game now > win a mini-board now > block an opponent
+    // mini-board win > avoid handing the opponent a free mini-board win >
+    // otherwise prefer center/corner cells, picking randomly among ties.
+
+    function wouldWinMiniBoard(move, player) {
+      const cells = state.cells[move.board].slice();
+      cells[move.cell] = player;
+      return checkWinner(cells) === player;
+    }
+
+    function wouldWinOverall(move, player) {
+      if (!wouldWinMiniBoard(move, player)) return false;
+      const bw = state.boardWinner.slice();
+      bw[move.board] = player;
+      return checkWinner(bw) === player;
+    }
+
+    function sendsOpponentToWinnableBoard(move, opp) {
+      const target = move.cell;
+      if (!isBoardOpen(target)) return false; // free choice isn't a forced win-in-one
+      const cells = state.cells[target];
+      for (let i = 0; i < 9; i++) {
+        if (cells[i] !== null) continue;
+        const copy = cells.slice();
+        copy[i] = opp;
+        if (checkWinner(copy) === opp) return true;
+      }
+      return false;
+    }
+
+    function pickPreferred(moves) {
+      const rank = (i) => (i === 4 ? 0 : i === 0 || i === 2 || i === 6 || i === 8 ? 1 : 2);
+      let bestRank = Math.min(...moves.map((m) => rank(m.cell)));
+      const tied = moves.filter((m) => rank(m.cell) === bestRank);
+      return tied[Math.floor(Math.random() * tied.length)];
+    }
+
+    function chooseBotMove() {
+      const player = state.current;
+      const opp = opponent(player);
+      const moves = getLegalMoves();
+
+      const winning = moves.filter((m) => wouldWinOverall(m, player));
+      if (winning.length) return pickPreferred(winning);
+
+      const miniWins = moves.filter((m) => wouldWinMiniBoard(m, player));
+      if (miniWins.length) return pickPreferred(miniWins);
+
+      const blocks = moves.filter((m) => wouldWinMiniBoard(m, opp));
+      if (blocks.length) return pickPreferred(blocks);
+
+      const safe = moves.filter((m) => !sendsOpponentToWinnableBoard(m, opp));
+      return pickPreferred(safe.length ? safe : moves);
+    }
+
+    function maybeTriggerComputer() {
+      if (state.gameOver) return;
+      if (state.mode !== "computer") return;
+      if (state.current === state.humanSide) return;
+
+      clearTimeout(state.botTimer);
+      state.botTimer = setTimeout(() => {
+        const move = chooseBotMove();
+        placeMove(move.board, move.cell, state.current);
+      }, BOT_THINK_MS);
+    }
+
+    function render() {
+      const metaEl = document.getElementById("meta-board");
+      metaEl.innerHTML = "";
+
+      const computersTurn = state.mode === "computer" && state.current !== state.humanSide;
+
+      for (let b = 0; b < 9; b++) {
+        const boardDiv = document.createElement("div");
+        const open = isBoardOpen(b);
+        const isActive =
+          !state.gameOver &&
+          !computersTurn &&
+          open &&
+          (state.activeBoard === null || state.activeBoard === b);
+
+        boardDiv.className = `mini-board${open ? "" : " closed"}`;
+        if (isActive) {
+          boardDiv.style.borderColor = state.current === "X" ? "var(--accent)" : "var(--sky)";
+        }
+
+        const grid = document.createElement("div");
+        grid.className = "mini-grid";
+        for (let i = 0; i < 9; i++) {
+          const val = state.cells[b][i];
+          const cellDiv = document.createElement("div");
+          if (val) {
+            cellDiv.className = `mini-cell ${val.toLowerCase()} locked`;
+            cellDiv.textContent = val;
+          } else {
+            const legal = isActive && isLegalMove(b, i);
+            cellDiv.className = `mini-cell empty ${legal ? "legal" : "illegal"}`;
+            cellDiv.addEventListener("click", () => onCellClick(b, i));
+          }
+          grid.appendChild(cellDiv);
+        }
+        boardDiv.appendChild(grid);
+
+        if (!open) {
+          const overlay = document.createElement("div");
+          const w = state.boardWinner[b];
+          overlay.className = `mini-overlay ${w === "draw" ? "draw" : w.toLowerCase()}`;
+          overlay.textContent = w === "draw" ? "–" : w;
+          boardDiv.appendChild(overlay);
+        }
+
+        metaEl.appendChild(boardDiv);
+      }
+
+      updateStatus();
+    }
+
+    function updateStatus() {
+      const statusEl = document.getElementById("status");
+
+      if (state.gameOver) {
+        if (state.winner === "draw") {
+          statusEl.textContent = "It's a draw — every board was decided, but no one took three in a row.";
+        } else {
+          statusEl.innerHTML =
+            `<span class="${state.winner.toLowerCase()}-label">${state.winner} wins!</span> ` +
+            `Three mini-boards in a row.`;
+        }
+        return;
+      }
+
+      const whoseTurn = state.current;
+      const isComputer = state.mode === "computer" && whoseTurn !== state.humanSide;
+      const whereText = state.activeBoard === null ? "any open board" : "the highlighted board";
+      statusEl.innerHTML =
+        `<span class="${whoseTurn.toLowerCase()}-label">${whoseTurn}</span>'s turn — play in ${whereText}` +
+        (isComputer ? " (computer thinking…)" : "");
+    }
+
+    document.getElementById("mode-seg").addEventListener("click", (e) => {
+      const btn = e.target.closest("button[data-mode]");
+      if (!btn) return;
+      state.mode = btn.dataset.mode;
+      [...e.currentTarget.children].forEach((b) => b.classList.toggle("active", b === btn));
+      document.getElementById("side-seg").style.display = state.mode === "computer" ? "inline-flex" : "none";
+      newGame();
+    });
+
+    document.getElementById("side-seg").addEventListener("click", (e) => {
+      const btn = e.target.closest("button[data-side]");
+      if (!btn) return;
+      state.humanSide = btn.dataset.side;
+      [...e.currentTarget.children].forEach((b) => b.classList.toggle("active", b === btn));
+      newGame();
+    });
+
+    document.getElementById("new-game-btn").addEventListener("click", newGame);
+
+    newGame();
+  </script>
+</body>
+
+</html>
