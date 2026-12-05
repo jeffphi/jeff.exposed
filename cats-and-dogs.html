@@ -164,6 +164,40 @@
       font-weight: 600;
     }
 
+    .autoplay-count-label {
+      font-size: 0.85rem;
+      color: var(--muted);
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    #autoplay-count {
+      width: 4.5em;
+      padding: 6px 8px;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      background: var(--panel);
+      color: var(--text);
+      font-family: inherit;
+      font-size: 0.85rem;
+    }
+
+    .autoplay-results {
+      margin: -4px 0 14px;
+      font-size: 0.9rem;
+    }
+
+    .autoplay-results .cat-label {
+      color: var(--accent);
+      font-weight: 600;
+    }
+
+    .autoplay-results .dog-label {
+      color: var(--sky);
+      font-weight: 600;
+    }
+
     .board-wrap {
       display: flex;
       justify-content: center;
@@ -248,6 +282,7 @@
       <div class="seg" id="mode-seg">
         <button data-mode="pass" class="active">Pass &amp; Play</button>
         <button data-mode="computer">vs Computer</button>
+        <button data-mode="auto">Auto-Play</button>
       </div>
       <div class="seg" id="side-seg" style="display:none;">
         <button data-side="cat" class="active">Play Cats (X)</button>
@@ -255,6 +290,15 @@
       </div>
       <button class="new-game-btn" id="new-game-btn">New Game</button>
     </div>
+
+    <div class="controls" id="autoplay-panel" style="display:none;">
+      <label class="autoplay-count-label">
+        Games: <input type="number" id="autoplay-count" value="20" min="1" max="1000" />
+      </label>
+      <button class="new-game-btn" id="autoplay-start-btn">Start</button>
+      <button class="new-game-btn" id="autoplay-stop-btn" style="display:none;">Stop</button>
+    </div>
+    <div class="autoplay-results" id="autoplay-results"></div>
 
     <div class="status" id="status"></div>
     <div class="mobility" id="mobility"></div>
@@ -274,6 +318,8 @@
     const ROWS = 10;
     const COLS = 10;
     const BOT_TIME_BUDGET_MS = 1500;
+    const AUTO_TIME_BUDGET_MS = 200; // much faster so many games finish in a reasonable time
+    const AUTO_GAME_DELAY_MS = 150; // brief pause between games so the UI can visibly update
 
     const state = {
       board: [],
@@ -283,6 +329,13 @@
       gameOver: false,
       botRequestId: 0,
       lastBotInfo: null,
+      autoPlay: {
+        running: false,
+        gamesRequested: 0,
+        gamesPlayed: 0,
+        catWins: 0,
+        dogWins: 0,
+      },
     };
 
     let botWorker = null;
@@ -346,6 +399,7 @@
     }
 
     function newGame() {
+      stopAutoPlay();
       state.board = emptyBoard();
       state.current = "cat";
       state.gameOver = false;
@@ -355,6 +409,25 @@
       maybeTriggerComputer();
     }
 
+    // Like newGame(), but used between games of an auto-play run: resets the
+    // board without touching the running tallies in state.autoPlay.
+    function startAutoGame() {
+      state.board = emptyBoard();
+      state.current = "cat";
+      state.gameOver = false;
+      state.botRequestId++;
+      state.lastBotInfo = null;
+      render();
+      maybeTriggerComputer();
+    }
+
+    function stopAutoPlay() {
+      clearTimeout(state.autoPlayTimer);
+      state.autoPlay.running = false;
+      document.getElementById("autoplay-start-btn").style.display = "inline-block";
+      document.getElementById("autoplay-stop-btn").style.display = "none";
+    }
+
     function placeMove(r, c, player) {
       state.board[r][c] = player;
       const next = opponent(player);
@@ -362,6 +435,7 @@
         state.gameOver = true;
         state.winner = player;
         render();
+        handleGameEnd();
         return;
       }
       state.current = next;
@@ -369,10 +443,48 @@
       maybeTriggerComputer();
     }
 
+    function handleGameEnd() {
+      if (state.mode !== "auto" || !state.autoPlay.running) return;
+      const ap = state.autoPlay;
+      ap.gamesPlayed++;
+      if (state.winner === "cat") ap.catWins++;
+      else ap.dogWins++;
+      renderAutoResults();
+
+      if (ap.gamesPlayed >= ap.gamesRequested) {
+        stopAutoPlay();
+        return;
+      }
+      state.autoPlayTimer = setTimeout(() => {
+        if (!state.autoPlay.running) return;
+        startAutoGame();
+      }, AUTO_GAME_DELAY_MS);
+    }
+
+    function renderAutoResults() {
+      const ap = state.autoPlay;
+      const el = document.getElementById("autoplay-results");
+      if (ap.gamesPlayed === 0 && !ap.running) {
+        el.textContent = "";
+        return;
+      }
+      const catPct = ap.gamesPlayed ? ((100 * ap.catWins) / ap.gamesPlayed).toFixed(1) : "0.0";
+      const dogPct = ap.gamesPlayed ? ((100 * ap.dogWins) / ap.gamesPlayed).toFixed(1) : "0.0";
+      el.innerHTML =
+        `Games played: ${ap.gamesPlayed} / ${ap.gamesRequested} &mdash; ` +
+        `<span class="cat-label">Cats: ${ap.catWins} (${catPct}%)</span> &middot; ` +
+        `<span class="dog-label">Dogs: ${ap.dogWins} (${dogPct}%)</span>`;
+    }
+
     function maybeTriggerComputer() {
       if (state.gameOver) return;
-      if (state.mode !== "computer") return;
-      if (state.current === state.humanSide) return;
+      if (state.mode === "auto") {
+        if (!state.autoPlay.running) return;
+      } else if (state.mode !== "computer") {
+        return;
+      } else if (state.current === state.humanSide) {
+        return;
+      }
 
       const board = document.getElementById("board");
       board.style.pointerEvents = "none";
@@ -386,6 +498,7 @@
         }
       }
       const computerCode = state.current === "cat" ? 1 : 2;
+      const timeBudget = state.mode === "auto" ? AUTO_TIME_BUDGET_MS : BOT_TIME_BUDGET_MS;
 
       // Safety net: if the worker never responds (e.g. blocked), fall back to
       // a random legal move so the game doesn't hang forever.
@@ -395,7 +508,7 @@
         const moves = legalMoves(state.board, state.current);
         const [r, c] = moves[Math.floor(Math.random() * moves.length)];
         placeMove(r, c, state.current);
-      }, BOT_TIME_BUDGET_MS + 3000);
+      }, timeBudget + 3000);
 
       getBotWorker().postMessage({
         requestId,
@@ -403,11 +516,12 @@
         rows: ROWS,
         cols: COLS,
         computerSide: computerCode,
-        timeBudgetMs: BOT_TIME_BUDGET_MS,
+        timeBudgetMs: timeBudget,
       });
     }
 
     function onCellClick(r, c) {
+      if (state.mode === "auto") return;
       if (state.gameOver) return;
       if (state.mode === "computer" && state.current !== state.humanSide) return;
       if (!isLegalMove(state.board, r, c, state.current)) return;
@@ -420,7 +534,8 @@
       board.style.pointerEvents = "auto";
       board.innerHTML = "";
 
-      const computersTurn = state.mode === "computer" && state.current !== state.humanSide;
+      const computersTurn =
+        state.mode === "auto" || (state.mode === "computer" && state.current !== state.humanSide);
 
       for (let r = 0; r < ROWS; r++) {
         for (let c = 0; c < COLS; c++) {
@@ -459,7 +574,7 @@
           `<span class="${winner}-label">${label(winner)} win!</span> ${label(loser)} have nowhere to go.`;
       } else {
         const whoseTurn = state.current;
-        const isComputer = state.mode === "computer" && whoseTurn !== state.humanSide;
+        const isComputer = state.mode === "auto" || (state.mode === "computer" && whoseTurn !== state.humanSide);
         statusEl.innerHTML =
           `<span class="${whoseTurn}-label">${label(whoseTurn)}</span>'s turn` +
           (isComputer ? " (computer thinking…)" : "");
@@ -477,6 +592,12 @@
       state.mode = btn.dataset.mode;
       [...e.currentTarget.children].forEach((b) => b.classList.toggle("active", b === btn));
       document.getElementById("side-seg").style.display = state.mode === "computer" ? "inline-flex" : "none";
+      document.getElementById("new-game-btn").style.display = state.mode === "auto" ? "none" : "inline-block";
+      document.getElementById("autoplay-panel").style.display = state.mode === "auto" ? "flex" : "none";
+
+      state.autoPlay = { running: false, gamesRequested: 0, gamesPlayed: 0, catWins: 0, dogWins: 0 };
+      renderAutoResults();
+
       newGame();
     });
 
@@ -489,6 +610,18 @@
     });
 
     document.getElementById("new-game-btn").addEventListener("click", newGame);
+
+    document.getElementById("autoplay-start-btn").addEventListener("click", () => {
+      const countInput = document.getElementById("autoplay-count");
+      const games = Math.max(1, Math.min(1000, parseInt(countInput.value, 10) || 20));
+      state.autoPlay = { running: true, gamesRequested: games, gamesPlayed: 0, catWins: 0, dogWins: 0 };
+      renderAutoResults();
+      document.getElementById("autoplay-start-btn").style.display = "none";
+      document.getElementById("autoplay-stop-btn").style.display = "inline-block";
+      startAutoGame();
+    });
+
+    document.getElementById("autoplay-stop-btn").addEventListener("click", stopAutoPlay);
 
     newGame();
   </script>

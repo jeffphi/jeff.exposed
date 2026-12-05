@@ -153,11 +153,12 @@ function findBestMove(board, computerSide, humanSide, timeBudgetMs) {
   let bestScore = -Infinity;
   let depthCompleted = 0;
   let depth = 1;
+  const TIE_EPS = 1e-6;
 
   while (true) {
     let alpha = -Infinity;
     const beta = Infinity;
-    let roundBest = null;
+    let roundBestMoves = [];
     let roundBestScore = -Infinity;
     let roundAborted = false;
 
@@ -167,16 +168,22 @@ function findBestMove(board, computerSide, humanSide, timeBudgetMs) {
       const val = search(board, depth - 1, alpha, beta, humanSide, computerSide, humanSide);
       board[m] = 0;
       if (aborted) { roundAborted = true; break; }
-      if (val > roundBestScore) {
+      if (val > roundBestScore + TIE_EPS) {
         roundBestScore = val;
-        roundBest = m;
+        roundBestMoves = [m];
+      } else if (Math.abs(val - roundBestScore) <= TIE_EPS) {
+        roundBestMoves.push(m);
       }
       if (roundBestScore > alpha) alpha = roundBestScore;
     }
 
     if (roundAborted) break;
 
-    bestMove = roundBest;
+    // Among moves that are genuinely tied at this depth, pick randomly --
+    // keeps play strength identical (they score the same) while avoiding a
+    // bot that replays the literal same game every time, which matters for
+    // self-play statistics (see the auto-play feature).
+    bestMove = roundBestMoves[Math.floor(Math.random() * roundBestMoves.length)];
     bestScore = roundBestScore;
     depthCompleted = depth;
 
