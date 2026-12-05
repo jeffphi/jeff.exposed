@@ -141,6 +141,13 @@
       color: var(--sky);
     }
 
+    .bot-info {
+      margin: -8px 0 12px;
+      color: var(--muted);
+      font-size: 0.78rem;
+      min-height: 1.2em;
+    }
+
     .board-wrap {
       display: flex;
       justify-content: center;
@@ -234,6 +241,7 @@
     </div>
 
     <div class="status" id="status"></div>
+    <div class="bot-info" id="bot-info"></div>
 
     <div class="board-wrap">
       <div class="board" id="board"></div>
@@ -248,6 +256,7 @@
   <script>
     const ROWS = 10;
     const COLS = 10;
+    const BOT_TIME_BUDGET_MS = 1500;
 
     const state = {
       board: [],
@@ -255,7 +264,29 @@
       mode: "pass",
       humanSide: "cat",
       gameOver: false,
+      botRequestId: 0,
+      lastBotInfo: null,
     };
+
+    let botWorker = null;
+    function getBotWorker() {
+      if (!botWorker) {
+        botWorker = new Worker("/cats-and-dogs/bot-worker.js");
+        // Attached once: the worker echoes back the requestId it was given,
+        // so a response is matched against the *current* live request id
+        // rather than whichever closure happened to be attached when it
+        // arrives (important since New Game can fire while the bot is
+        // still mid-think on the previous position).
+        botWorker.onmessage = (e) => {
+          if (e.data.requestId !== state.botRequestId) return; // stale, ignore
+          clearTimeout(state.botFallbackTimer);
+          const { r, c, depth, nodes, elapsedMs } = e.data;
+          state.lastBotInfo = { depth, nodes, elapsedMs };
+          placeMove(r, c, state.current);
+        };
+      }
+      return botWorker;
+    }
 
     function emptyBoard() {
       return Array.from({ length: ROWS }, () => Array(COLS).fill(null));
@@ -301,6 +332,8 @@
       state.board = emptyBoard();
       state.current = "cat";
       state.gameOver = false;
+      state.botRequestId++; // invalidate any in-flight worker response from the previous game
+      state.lastBotInfo = null;
       render();
       maybeTriggerComputer();
     }
@@ -323,13 +356,38 @@
       if (state.gameOver) return;
       if (state.mode !== "computer") return;
       if (state.current === state.humanSide) return;
+
       const board = document.getElementById("board");
       board.style.pointerEvents = "none";
-      setTimeout(() => {
+
+      const requestId = ++state.botRequestId;
+      const flat = [];
+      for (let r = 0; r < ROWS; r++) {
+        for (let c = 0; c < COLS; c++) {
+          const v = state.board[r][c];
+          flat.push(v === "cat" ? 1 : v === "dog" ? 2 : 0);
+        }
+      }
+      const computerCode = state.current === "cat" ? 1 : 2;
+
+      // Safety net: if the worker never responds (e.g. blocked), fall back to
+      // a random legal move so the game doesn't hang forever.
+      clearTimeout(state.botFallbackTimer);
+      state.botFallbackTimer = setTimeout(() => {
+        if (requestId !== state.botRequestId) return;
         const moves = legalMoves(state.board, state.current);
         const [r, c] = moves[Math.floor(Math.random() * moves.length)];
         placeMove(r, c, state.current);
-      }, 450);
+      }, BOT_TIME_BUDGET_MS + 3000);
+
+      getBotWorker().postMessage({
+        requestId,
+        board: flat,
+        rows: ROWS,
+        cols: COLS,
+        computerSide: computerCode,
+        timeBudgetMs: BOT_TIME_BUDGET_MS,
+      });
     }
 
     function onCellClick(r, c) {
@@ -368,18 +426,25 @@
 
     function updateStatus() {
       const statusEl = document.getElementById("status");
+      const botInfoEl = document.getElementById("bot-info");
+
       if (state.gameOver) {
         const winner = state.winner;
         const loser = opponent(winner);
         statusEl.innerHTML =
           `<span class="${winner}-label">${label(winner)} win!</span> ${label(loser)} have nowhere to go.`;
-        return;
+      } else {
+        const whoseTurn = state.current;
+        const isComputer = state.mode === "computer" && whoseTurn !== state.humanSide;
+        statusEl.innerHTML =
+          `<span class="${whoseTurn}-label">${label(whoseTurn)}</span>'s turn` +
+          (isComputer ? " (computer thinking…)" : "");
       }
-      const whoseTurn = state.current;
-      const isComputer = state.mode === "computer" && whoseTurn !== state.humanSide;
-      statusEl.innerHTML =
-        `<span class="${whoseTurn}-label">${label(whoseTurn)}</span>'s turn` +
-        (isComputer ? " (computer thinking…)" : "");
+
+      const info = state.lastBotInfo;
+      botInfoEl.textContent = info
+        ? `Computer looked ${info.depth} moves ahead (${info.nodes.toLocaleString()} positions, ${info.elapsedMs}ms).`
+        : "";
     }
 
     document.getElementById("mode-seg").addEventListener("click", (e) => {
