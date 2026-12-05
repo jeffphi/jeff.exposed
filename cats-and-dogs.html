@@ -148,6 +148,22 @@
       min-height: 1.2em;
     }
 
+    .mobility {
+      margin: -6px 0 10px;
+      font-size: 0.85rem;
+      color: var(--muted);
+    }
+
+    .mobility .cat-label {
+      color: var(--accent);
+      font-weight: 600;
+    }
+
+    .mobility .dog-label {
+      color: var(--sky);
+      font-weight: 600;
+    }
+
     .board-wrap {
       display: flex;
       justify-content: center;
@@ -241,6 +257,7 @@
     </div>
 
     <div class="status" id="status"></div>
+    <div class="mobility" id="mobility"></div>
     <div class="bot-info" id="bot-info"></div>
 
     <div class="board-wrap">
@@ -426,7 +443,14 @@
 
     function updateStatus() {
       const statusEl = document.getElementById("status");
+      const mobilityEl = document.getElementById("mobility");
       const botInfoEl = document.getElementById("bot-info");
+
+      const catMoves = legalMoves(state.board, "cat").length;
+      const dogMoves = legalMoves(state.board, "dog").length;
+      mobilityEl.innerHTML =
+        `Open spots &mdash; <span class="cat-label">Cats: ${catMoves}</span> &middot; ` +
+        `<span class="dog-label">Dogs: ${dogMoves}</span>`;
 
       if (state.gameOver) {
         const winner = state.winner;
