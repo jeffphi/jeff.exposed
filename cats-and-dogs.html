@@ -1,0 +1,408 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Cats &amp; Dogs</title>
+  <meta name="description" content="A pass-and-play (or vs. computer) blocking game: Cats vs. Dogs." />
+  <link rel="icon" href="/assets/Profile-J.jpg" />
+  <style>
+    :root {
+      --bg: #fbf4ea;
+      --panel: #ffffff;
+      --text: #2b2420;
+      --muted: #7a6f63;
+      --line: #e9ddcb;
+      --accent: #c0522d;
+      --accent-soft: #f3e3d4;
+      --sky: #2f6f8f;
+      --sky-soft: #e4eef1;
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #1c1a17;
+        --panel: #272420;
+        --text: #f1e9dd;
+        --muted: #ab9f8f;
+        --line: #3a352e;
+        --accent: #e1794f;
+        --accent-soft: #3a2a21;
+        --sky: #6fb3d2;
+        --sky-soft: #22333a;
+      }
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    html,
+    body {
+      margin: 0;
+      padding: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+
+    main {
+      max-width: 640px;
+      margin: 0 auto;
+      padding: 32px 16px 60px;
+    }
+
+    header.hero h1 {
+      margin: 0 0 6px;
+      font-size: clamp(1.7em, 5vw, 2.3em);
+    }
+
+    header.hero p {
+      margin: 0 0 20px;
+      color: var(--muted);
+      font-size: 0.95rem;
+      line-height: 1.5;
+    }
+
+    header.hero p .cat-label {
+      color: var(--accent);
+      font-weight: 700;
+    }
+
+    header.hero p .dog-label {
+      color: var(--sky);
+      font-weight: 700;
+    }
+
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      align-items: center;
+      margin-bottom: 14px;
+    }
+
+    .seg {
+      display: inline-flex;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      overflow: hidden;
+    }
+
+    .seg button {
+      border: none;
+      background: var(--panel);
+      color: var(--text);
+      padding: 8px 14px;
+      font-size: 0.85rem;
+      cursor: pointer;
+      font-family: inherit;
+    }
+
+    .seg button + button {
+      border-left: 1px solid var(--line);
+    }
+
+    .seg button.active {
+      background: var(--sky);
+      color: #fff;
+      font-weight: 600;
+    }
+
+    .new-game-btn {
+      border: 1px solid var(--accent);
+      background: var(--accent-soft);
+      color: var(--accent);
+      padding: 8px 14px;
+      border-radius: 10px;
+      font-size: 0.85rem;
+      font-weight: 600;
+      cursor: pointer;
+      font-family: inherit;
+    }
+
+    .new-game-btn:hover {
+      filter: brightness(0.96);
+    }
+
+    .status {
+      margin: 4px 0 16px;
+      font-size: 1rem;
+      font-weight: 600;
+      min-height: 1.4em;
+    }
+
+    .status .cat-label {
+      color: var(--accent);
+    }
+
+    .status .dog-label {
+      color: var(--sky);
+    }
+
+    .board-wrap {
+      display: flex;
+      justify-content: center;
+    }
+
+    .board {
+      display: grid;
+      grid-template-columns: repeat(var(--cols), 1fr);
+      gap: 4px;
+      width: 100%;
+      max-width: 520px;
+      background: var(--line);
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      padding: 4px;
+    }
+
+    .cell {
+      aspect-ratio: 1;
+      background: var(--panel);
+      border-radius: 5px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: 800;
+      font-size: clamp(0.8rem, 3vw, 1.2rem);
+      cursor: pointer;
+      user-select: none;
+    }
+
+    .cell.cat {
+      color: var(--accent);
+    }
+
+    .cell.dog {
+      color: var(--sky);
+    }
+
+    .cell.empty.legal:hover {
+      background: var(--accent-soft);
+    }
+
+    .cell.empty.illegal {
+      cursor: not-allowed;
+      opacity: 0.45;
+    }
+
+    .cell.locked {
+      cursor: default;
+    }
+
+    footer {
+      margin-top: 28px;
+      padding-top: 16px;
+      border-top: 1px solid var(--line);
+      color: var(--muted);
+      font-size: 0.8rem;
+      line-height: 1.6;
+    }
+
+    footer a {
+      color: var(--sky);
+    }
+  </style>
+</head>
+
+<body>
+  <main>
+    <header class="hero">
+      <h1>Cats &amp; Dogs</h1>
+      <p>
+        One player is <span class="cat-label">Cats (X)</span>, the other is
+        <span class="dog-label">Dogs (O)</span>. Take turns placing your symbol in an
+        empty square &mdash; but you can't play in any square touching an opponent's
+        symbol (up, down, left, right, or diagonally). You can play right next to your
+        own symbol, though. If you start your turn with nowhere legal to go, the other
+        player wins.
+      </p>
+    </header>
+
+    <div class="controls">
+      <div class="seg" id="mode-seg">
+        <button data-mode="pass" class="active">Pass &amp; Play</button>
+        <button data-mode="computer">vs Computer</button>
+      </div>
+      <div class="seg" id="side-seg" style="display:none;">
+        <button data-side="cat" class="active">Play Cats (X)</button>
+        <button data-side="dog">Play Dogs (O)</button>
+      </div>
+      <button class="new-game-btn" id="new-game-btn">New Game</button>
+    </div>
+
+    <div class="status" id="status"></div>
+
+    <div class="board-wrap">
+      <div class="board" id="board"></div>
+    </div>
+
+    <footer>
+      Based on a pass-the-magazine grid game. No scoring, just blocking your
+      opponent into a corner. <a href="mailto:jeffphi@gmail.com">Found a bug?</a>
+    </footer>
+  </main>
+
+  <script>
+    const ROWS = 10;
+    const COLS = 10;
+
+    const state = {
+      board: [],
+      current: "cat",
+      mode: "pass",
+      humanSide: "cat",
+      gameOver: false,
+    };
+
+    function emptyBoard() {
+      return Array.from({ length: ROWS }, () => Array(COLS).fill(null));
+    }
+
+    function opponent(player) {
+      return player === "cat" ? "dog" : "cat";
+    }
+
+    function label(player) {
+      return player === "cat" ? "Cats" : "Dogs";
+    }
+
+    function neighbors(r, c) {
+      const out = [];
+      for (let dr = -1; dr <= 1; dr++) {
+        for (let dc = -1; dc <= 1; dc++) {
+          if (dr === 0 && dc === 0) continue;
+          const nr = r + dr, nc = c + dc;
+          if (nr >= 0 && nr < ROWS && nc >= 0 && nc < COLS) out.push([nr, nc]);
+        }
+      }
+      return out;
+    }
+
+    function isLegalMove(board, r, c, player) {
+      if (board[r][c] !== null) return false;
+      const opp = opponent(player);
+      return neighbors(r, c).every(([nr, nc]) => board[nr][nc] !== opp);
+    }
+
+    function legalMoves(board, player) {
+      const moves = [];
+      for (let r = 0; r < ROWS; r++) {
+        for (let c = 0; c < COLS; c++) {
+          if (isLegalMove(board, r, c, player)) moves.push([r, c]);
+        }
+      }
+      return moves;
+    }
+
+    function newGame() {
+      state.board = emptyBoard();
+      state.current = "cat";
+      state.gameOver = false;
+      render();
+      maybeTriggerComputer();
+    }
+
+    function placeMove(r, c, player) {
+      state.board[r][c] = player;
+      const next = opponent(player);
+      if (legalMoves(state.board, next).length === 0) {
+        state.gameOver = true;
+        state.winner = player;
+        render();
+        return;
+      }
+      state.current = next;
+      render();
+      maybeTriggerComputer();
+    }
+
+    function maybeTriggerComputer() {
+      if (state.gameOver) return;
+      if (state.mode !== "computer") return;
+      if (state.current === state.humanSide) return;
+      const board = document.getElementById("board");
+      board.style.pointerEvents = "none";
+      setTimeout(() => {
+        const moves = legalMoves(state.board, state.current);
+        const [r, c] = moves[Math.floor(Math.random() * moves.length)];
+        placeMove(r, c, state.current);
+      }, 450);
+    }
+
+    function onCellClick(r, c) {
+      if (state.gameOver) return;
+      if (state.mode === "computer" && state.current !== state.humanSide) return;
+      if (!isLegalMove(state.board, r, c, state.current)) return;
+      placeMove(r, c, state.current);
+    }
+
+    function render() {
+      const board = document.getElementById("board");
+      board.style.setProperty("--cols", COLS);
+      board.style.pointerEvents = "auto";
+      board.innerHTML = "";
+
+      const computersTurn = state.mode === "computer" && state.current !== state.humanSide;
+
+      for (let r = 0; r < ROWS; r++) {
+        for (let c = 0; c < COLS; c++) {
+          const val = state.board[r][c];
+          const cell = document.createElement("div");
+          if (val) {
+            cell.className = `cell ${val} locked`;
+            cell.textContent = val === "cat" ? "X" : "O";
+          } else {
+            const legal = !state.gameOver && !computersTurn && isLegalMove(state.board, r, c, state.current);
+            cell.className = `cell empty ${legal ? "legal" : "illegal"}`;
+            cell.addEventListener("click", () => onCellClick(r, c));
+          }
+          board.appendChild(cell);
+        }
+      }
+
+      updateStatus();
+    }
+
+    function updateStatus() {
+      const statusEl = document.getElementById("status");
+      if (state.gameOver) {
+        const winner = state.winner;
+        const loser = opponent(winner);
+        statusEl.innerHTML =
+          `<span class="${winner}-label">${label(winner)} win!</span> ${label(loser)} have nowhere to go.`;
+        return;
+      }
+      const whoseTurn = state.current;
+      const isComputer = state.mode === "computer" && whoseTurn !== state.humanSide;
+      statusEl.innerHTML =
+        `<span class="${whoseTurn}-label">${label(whoseTurn)}</span>'s turn` +
+        (isComputer ? " (computer thinking…)" : "");
+    }
+
+    document.getElementById("mode-seg").addEventListener("click", (e) => {
+      const btn = e.target.closest("button[data-mode]");
+      if (!btn) return;
+      state.mode = btn.dataset.mode;
+      [...e.currentTarget.children].forEach((b) => b.classList.toggle("active", b === btn));
+      document.getElementById("side-seg").style.display = state.mode === "computer" ? "inline-flex" : "none";
+      newGame();
+    });
+
+    document.getElementById("side-seg").addEventListener("click", (e) => {
+      const btn = e.target.closest("button[data-side]");
+      if (!btn) return;
+      state.humanSide = btn.dataset.side;
+      [...e.currentTarget.children].forEach((b) => b.classList.toggle("active", b === btn));
+      newGame();
+    });
+
+    document.getElementById("new-game-btn").addEventListener("click", newGame);
+
+    newGame();
+  </script>
+</body>
+
+</html>
