@@ -192,15 +192,26 @@
       fill: var(--text);
     }
 
-    .rest-glyph {
-      font-size: 40px;
+    .rest-mark {
       fill: var(--muted);
       opacity: 0.55;
-      transition: fill 0.12s ease, opacity 0.12s ease;
+      transition: fill 0.12s ease, stroke 0.12s ease, opacity 0.12s ease;
     }
 
-    .rest-glyph.active {
+    .rest-tail {
+      fill: none;
+      stroke: var(--muted);
+      stroke-width: 2.2;
+      stroke-linecap: round;
+    }
+
+    .rest-glyph.active .rest-mark {
       fill: var(--accent);
+      opacity: 1;
+    }
+
+    .rest-glyph.active .rest-tail {
+      stroke: var(--accent);
       opacity: 1;
     }
 
@@ -427,6 +438,35 @@
       return g;
     }
 
+    // Eighth rest, hand-drawn to avoid relying on font support for the
+    // musical-symbols Unicode block (coverage for it is spotty -- some
+    // browsers render it as a missing-glyph box). Centered on the given y.
+    function buildRestGlyph(x, centerY) {
+      const g = document.createElementNS(SVG_NS, "g");
+      g.setAttribute("class", "rest-glyph");
+
+      const lx = x + 3;
+      const ly = centerY - 15;
+      const loop = document.createElementNS(SVG_NS, "path");
+      loop.setAttribute(
+        "d",
+        `M ${lx} ${ly} C ${lx + 8} ${ly}, ${lx + 9} ${ly + 9}, ${lx + 1} ${ly + 12} ` +
+          `C ${lx + 6} ${ly + 8}, ${lx + 5} ${ly + 2}, ${lx} ${ly + 2} Z`
+      );
+      loop.setAttribute("class", "rest-mark");
+      g.appendChild(loop);
+
+      const tail = document.createElementNS(SVG_NS, "line");
+      tail.setAttribute("x1", lx + 1);
+      tail.setAttribute("y1", ly + 10);
+      tail.setAttribute("x2", x - 6);
+      tail.setAttribute("y2", centerY + 15);
+      tail.setAttribute("class", "rest-mark rest-tail");
+      g.appendChild(tail);
+
+      return g;
+    }
+
     function buildStaff(events) {
       const wrap = document.getElementById("staff-wrap");
       wrap.innerHTML = "";
@@ -477,11 +517,8 @@
         const x = START_X + i * NOTE_SPACING;
 
         if (ev.type === "rest") {
-          const rest = document.createElementNS(SVG_NS, "text");
-          rest.setAttribute("class", "rest-glyph");
-          rest.textContent = "\u{1D13E}"; // eighth rest
+          const rest = buildRestGlyph(x, slotToY(4));
           svg.appendChild(rest);
-          fitGlyphVertically(rest, slotToY(7), slotToY(1), x, "center");
           ev.el = rest;
           ev.x = x;
           return;
