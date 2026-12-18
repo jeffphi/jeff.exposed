@@ -131,6 +131,37 @@
       line-height: 1.5;
     }
 
+    .staff-wrap {
+      overflow-x: auto;
+      overflow-y: hidden;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      background: var(--panel);
+      margin-bottom: 14px;
+    }
+
+    .staff-line,
+    .ledger-line {
+      stroke: var(--muted);
+      stroke-width: 1.4;
+    }
+
+    .note-head {
+      fill: var(--muted);
+      opacity: 0.55;
+      transition: fill 0.12s ease, opacity 0.12s ease;
+    }
+
+    .note-head.active {
+      fill: var(--accent);
+      opacity: 1;
+    }
+
+    .clef-glyph {
+      font-size: 58px;
+      fill: var(--text);
+    }
+
     footer {
       margin-top: 28px;
       padding-top: 16px;
@@ -147,9 +178,10 @@
     <header class="hero">
       <h1>Tune Talk</h1>
       <p>
-        Type a message, pick a key, and hit Play. Each letter becomes a note from
-        that key's major scale &mdash; which letter picks the pitch, and the letter
-        also decides whether it's played as an eighth, quarter, or half note.
+        Type a message, pick a key, and hit Play. Each letter maps to a note within
+        two octaves of that key's scale; since there are more letters than notes in
+        that range, some letters are played as a short sequence of two notes instead
+        of one. Note duration (eighth, quarter, or half) comes from the letter too.
         Spaces become a short rest; everything else is just skipped for now.
       </p>
     </header>
@@ -167,6 +199,8 @@
       <button class="play-btn" id="play-btn">Play Message</button>
     </div>
 
+    <div class="staff-wrap" id="staff-wrap"></div>
+
     <p class="hint" id="hint"></p>
 
     <footer>
@@ -177,21 +211,56 @@
 
   <script>
     const KEY_NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+    const NATURAL_LETTER_ORDER = ["C", "D", "E", "F", "G", "A", "B"]; // diatonic cycle, C4 = step 0
     const MAJOR_SCALE_STEPS = [0, 2, 4, 5, 7, 9, 11];
     const MINOR_SCALE_STEPS = [0, 2, 3, 5, 7, 8, 10]; // natural minor
+    function buildKey(name, i, mode, steps) {
+      return { name, mode, rootMidi: 60 + i, steps, baseLetterIndex: NATURAL_LETTER_ORDER.indexOf(name[0]) };
+    }
     const KEYS = [
-      ...KEY_NAMES.map((name, i) => ({ name, mode: "Major", rootMidi: 60 + i, steps: MAJOR_SCALE_STEPS })),
-      ...KEY_NAMES.map((name, i) => ({ name, mode: "Minor", rootMidi: 60 + i, steps: MINOR_SCALE_STEPS })),
+      ...KEY_NAMES.map((name, i) => buildKey(name, i, "Major", MAJOR_SCALE_STEPS)),
+      ...KEY_NAMES.map((name, i) => buildKey(name, i, "Minor", MINOR_SCALE_STEPS)),
     ];
     const DURATION_NAMES = ["eighth", "quarter", "half"];
 
-    const BPM = 96;
-    const QUARTER_SEC = 60 / BPM;
-    const DURATION_SEC = {
-      eighth: QUARTER_SEC / 2,
-      quarter: QUARTER_SEC,
-      half: QUARTER_SEC * 2,
-    };
+    // Tempo is randomized per play within this range rather than fixed, so
+    // playback doesn't always feel the same; bumped up from the original
+    // 80-110bpm range because that felt sluggish.
+    const BPM_MIN = 100;
+    const BPM_MAX = 130;
+
+    function durationSecondsFor(bpm) {
+      const quarterSec = 60 / bpm;
+      return { eighth: quarterSec / 2, quarter: quarterSec, half: quarterSec * 2 };
+    }
+
+    // --- Treble clef staff layout ---
+    // Diatonic (letter-only, accidentals ignored) staff position: slot 0 is
+    // the bottom line (E4), and each +1 is the next line/space up the
+    // musical alphabet. Since a diatonic scale uses every letter name
+    // exactly once per octave, "root letter + scale degree" lands on the
+    // correct natural-letter position regardless of major/minor or sharps.
+    const SVG_NS = "http://www.w3.org/2000/svg";
+    const STAFF_HEIGHT = 150;
+    const LINE_SPACING = 14;
+    const HALF_SPACING = LINE_SPACING / 2;
+    const STAFF_BOTTOM_Y = 100; // y of the E4 (bottom) staff line
+
+    function slotToY(slot) {
+      return STAFF_BOTTOM_Y - slot * HALF_SPACING;
+    }
+
+    function ledgerSlotsFor(slot) {
+      const slots = [];
+      if (slot < 0) {
+        const n = Math.ceil(-slot / 2);
+        for (let i = 1; i <= n; i++) slots.push(-2 * i);
+      } else if (slot > 8) {
+        const n = Math.ceil((slot - 8) / 2);
+        for (let i = 1; i <= n; i++) slots.push(8 + 2 * i);
+      }
+      return slots;
+    }
 
     const keySelect = document.getElementById("key-select");
     KEYS.forEach((k, i) => {
@@ -202,18 +271,32 @@
       keySelect.appendChild(opt);
     });
 
-    // Each letter a-z maps to a scale degree (pitch within the key) and an
-    // octave bump, plus a note duration -- deterministic so the same word
-    // always sounds the same, but varied enough that it doesn't feel like a
-    // single repeating phrase.
-    function charToNoteSpec(ch, rootMidi, scaleSteps) {
+    // Two octaves = 14 distinct (degree, octave) slots, but there are 26
+    // letters -- so the first 14 letters get a single note each, and the
+    // remaining 12 are played as a short two-note sequence instead, built
+    // from slots within that same two-octave range.
+    const SLOTS_PER_CHAR = 14; // 7 scale degrees x 2 octaves
+    function slotSequenceForCode(code) {
+      if (code < SLOTS_PER_CHAR) return [code];
+      const idx = code - SLOTS_PER_CHAR; // 0..11
+      return [idx, SLOTS_PER_CHAR - 1 - idx];
+    }
+
+    function specForSlotIndex(slotIndex, key, durationSeed) {
+      const degree = slotIndex % 7;
+      const octaveShift = Math.floor(slotIndex / 7); // 0 or 1
+      const midi = key.rootMidi + key.steps[degree] + octaveShift * 12;
+      const duration = DURATION_NAMES[durationSeed % 3];
+      const slot = key.baseLetterIndex + degree + octaveShift * 7 - 2; // E4 (bottom line) = slot 0
+      return { midi, duration, slot };
+    }
+
+    // Returns an array of 1 or 2 note specs for a single letter (see
+    // slotSequenceForCode above).
+    function charToNoteSpecs(ch, key) {
       const code = ch.toLowerCase().charCodeAt(0) - 97; // 'a' -> 0 .. 'z' -> 25
       if (code < 0 || code > 25) return null;
-      const degree = code % 7;
-      const octaveShift = Math.floor(code / 7); // 0..3
-      const midi = rootMidi + scaleSteps[degree] + octaveShift * 12;
-      const duration = DURATION_NAMES[code % 3];
-      return { midi, duration };
+      return slotSequenceForCode(code).map((slotIndex, i) => specForSlotIndex(slotIndex, key, code + i));
     }
 
     function midiToFreq(midi) {
@@ -241,14 +324,89 @@
     }
 
     let audioCtx = null;
+    let lastActiveEl = null;
+
+    function buildStaff(events) {
+      const wrap = document.getElementById("staff-wrap");
+      wrap.innerHTML = "";
+      lastActiveEl = null;
+
+      const noteEvents = events.filter((e) => e.type === "note");
+      const CLEF_X = 6;
+      const START_X = 70;
+      const NOTE_SPACING = 26;
+      const width = Math.max(300, START_X + noteEvents.length * NOTE_SPACING + 30);
+
+      const svg = document.createElementNS(SVG_NS, "svg");
+      svg.setAttribute("width", width);
+      svg.setAttribute("height", STAFF_HEIGHT);
+      wrap.appendChild(svg);
+
+      [0, 2, 4, 6, 8].forEach((slot) => {
+        const y = slotToY(slot);
+        const line = document.createElementNS(SVG_NS, "line");
+        line.setAttribute("x1", 0);
+        line.setAttribute("x2", width);
+        line.setAttribute("y1", y);
+        line.setAttribute("y2", y);
+        line.setAttribute("class", "staff-line");
+        svg.appendChild(line);
+      });
+
+      const clef = document.createElementNS(SVG_NS, "text");
+      clef.setAttribute("x", CLEF_X);
+      clef.setAttribute("y", slotToY(2) + 28);
+      clef.setAttribute("class", "clef-glyph");
+      clef.textContent = "\u{1D11E}";
+      svg.appendChild(clef);
+
+      noteEvents.forEach((ev, i) => {
+        const x = START_X + i * NOTE_SPACING;
+        const y = slotToY(ev.spec.slot);
+
+        ledgerSlotsFor(ev.spec.slot).forEach((lslot) => {
+          const ly = slotToY(lslot);
+          const lline = document.createElementNS(SVG_NS, "line");
+          lline.setAttribute("x1", x - 9);
+          lline.setAttribute("x2", x + 9);
+          lline.setAttribute("y1", ly);
+          lline.setAttribute("y2", ly);
+          lline.setAttribute("class", "ledger-line");
+          svg.appendChild(lline);
+        });
+
+        const notehead = document.createElementNS(SVG_NS, "ellipse");
+        notehead.setAttribute("cx", x);
+        notehead.setAttribute("cy", y);
+        notehead.setAttribute("rx", 6.5);
+        notehead.setAttribute("ry", 5);
+        notehead.setAttribute("transform", `rotate(-18 ${x} ${y})`);
+        notehead.setAttribute("class", "note-head");
+        svg.appendChild(notehead);
+
+        ev.el = notehead;
+        ev.x = x;
+      });
+
+      wrap.scrollLeft = 0;
+    }
+
+    function highlightNote(ev) {
+      if (lastActiveEl) lastActiveEl.classList.remove("active");
+      ev.el.classList.add("active");
+      lastActiveEl = ev.el;
+
+      const wrap = document.getElementById("staff-wrap");
+      wrap.scrollTo({ left: Math.max(0, ev.x - 80), behavior: "smooth" });
+    }
 
     function playMessage() {
       const text = document.getElementById("message").value;
       if (!text.trim()) return;
 
       const selectedKey = KEYS[Number(keySelect.value)];
-      const rootMidi = selectedKey.rootMidi;
-      const scaleSteps = selectedKey.steps;
+      const bpm = Math.round(BPM_MIN + Math.random() * (BPM_MAX - BPM_MIN));
+      const durationSec = durationSecondsFor(bpm);
 
       if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
       if (audioCtx.state === "suspended") audioCtx.resume();
@@ -256,20 +414,37 @@
       const playBtn = document.getElementById("play-btn");
       playBtn.disabled = true;
 
+      // Pass 1: lay out the sequence of notes/rests with absolute start times.
+      const events = [];
       let t = audioCtx.currentTime + 0.15;
       for (const ch of text) {
         if (/[a-z]/i.test(ch)) {
-          const spec = charToNoteSpec(ch, rootMidi, scaleSteps);
-          const durationSec = DURATION_SEC[spec.duration];
-          scheduleNote(audioCtx, t, spec.midi, durationSec);
-          t += durationSec;
+          const specs = charToNoteSpecs(ch, selectedKey);
+          for (const spec of specs) {
+            const d = durationSec[spec.duration];
+            events.push({ type: "note", spec, startTime: t, durationSec: d });
+            t += d;
+          }
         } else if (/\s/.test(ch)) {
-          t += DURATION_SEC.eighth;
+          t += durationSec.eighth;
         }
         // other punctuation is skipped entirely (no time advance)
       }
 
-      const totalMs = (t - audioCtx.currentTime) * 1000;
+      buildStaff(events);
+
+      // Pass 2: schedule audio playback and the matching visual highlight.
+      const scheduleAt = audioCtx.currentTime;
+      events.forEach((ev) => {
+        if (ev.type !== "note") return;
+        scheduleNote(audioCtx, ev.startTime, ev.spec.midi, ev.durationSec);
+        const delayMs = Math.max(0, (ev.startTime - scheduleAt) * 1000);
+        setTimeout(() => highlightNote(ev), delayMs);
+      });
+
+      document.getElementById("hint").textContent = `Playing at ${bpm} bpm.`;
+
+      const totalMs = (t - scheduleAt) * 1000;
       setTimeout(() => {
         playBtn.disabled = false;
       }, Math.max(0, totalMs));
