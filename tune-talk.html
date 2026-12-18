@@ -187,8 +187,16 @@
       opacity: 1;
     }
 
-    .clef-glyph {
-      font-size: 80px;
+    .clef-ring,
+    .clef-stroke {
+      fill: none;
+      stroke: var(--text);
+      stroke-width: 5;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+
+    .clef-dot {
       fill: var(--text);
     }
 
@@ -215,6 +223,41 @@
       opacity: 1;
     }
 
+    .accidental-stroke,
+    .accidental-fill {
+      opacity: 0.55;
+      transition: stroke 0.12s ease, fill 0.12s ease, opacity 0.12s ease;
+    }
+
+    .accidental-stroke {
+      stroke: var(--muted);
+      fill: none;
+      stroke-linecap: round;
+    }
+
+    .accidental-thin {
+      stroke-width: 1.6;
+    }
+
+    .accidental-thick {
+      stroke-width: 2.6;
+    }
+
+    .accidental-fill {
+      fill: var(--muted);
+      stroke: none;
+    }
+
+    .note-glyph.active .accidental-stroke {
+      stroke: var(--accent);
+      opacity: 1;
+    }
+
+    .note-glyph.active .accidental-fill {
+      fill: var(--accent);
+      opacity: 1;
+    }
+
     footer {
       margin-top: 28px;
       padding-top: 16px;
@@ -235,7 +278,9 @@
         two octaves of that key's scale; since there are more letters than notes in
         that range, some letters are played as a short sequence of two notes instead
         of one. Note duration (eighth, quarter, or half) comes from the letter too.
-        Spaces become a short rest; everything else is just skipped for now.
+        Spaces become a short rest; everything else is just skipped for now. Keys
+        with sharps or flats show their key signature at the start of the staff, and
+        notes it affects get their own sharp or flat mark too.
       </p>
     </header>
 
@@ -267,8 +312,35 @@
     const NATURAL_LETTER_ORDER = ["C", "D", "E", "F", "G", "A", "B"]; // diatonic cycle, C4 = step 0
     const MAJOR_SCALE_STEPS = [0, 2, 4, 5, 7, 9, 11];
     const MINOR_SCALE_STEPS = [0, 2, 3, 5, 7, 8, 10]; // natural minor
+
+    // Order sharps/flats are added in a key signature (circle of fifths),
+    // and their conventional treble-clef staff positions (same "slot"
+    // scheme used everywhere else: slot 0 = bottom line / E4).
+    const SHARP_ORDER = ["F", "C", "G", "D", "A", "E", "B"];
+    const FLAT_ORDER = ["B", "E", "A", "D", "G", "C", "F"];
+    const SHARP_SIG_SLOTS = [8, 5, 9, 6, 3, 7, 11];
+    const FLAT_SIG_SLOTS = [4, 7, 3, 6, 2, 5, 8];
+
+    // How many sharps/flats a key signature has: minor keys share their
+    // relative major's signature (a minor 3rd below), and a major key's
+    // count follows its position around the circle of fifths.
+    function keySignatureFor(rootIndex, mode) {
+      const majorRoot = mode === "Minor" ? (rootIndex + 3) % 12 : rootIndex;
+      const p = (majorRoot * 7) % 12; // position around the circle of fifths
+      if (p === 0) return { type: null, count: 0, letters: [] };
+      if (p <= 7) return { type: "sharp", count: p, letters: SHARP_ORDER.slice(0, p) };
+      return { type: "flat", count: 12 - p, letters: FLAT_ORDER.slice(0, 12 - p) };
+    }
+
     function buildKey(name, i, mode, steps) {
-      return { name, mode, rootMidi: 60 + i, steps, baseLetterIndex: NATURAL_LETTER_ORDER.indexOf(name[0]) };
+      return {
+        name,
+        mode,
+        rootMidi: 60 + i,
+        steps,
+        baseLetterIndex: NATURAL_LETTER_ORDER.indexOf(name[0]),
+        signature: keySignatureFor(i, mode),
+      };
     }
     const KEYS = [
       ...KEY_NAMES.map((name, i) => buildKey(name, i, "Major", MAJOR_SCALE_STEPS)),
@@ -300,10 +372,12 @@
     function ledgerSlotsFor(slot) {
       const slots = [];
       if (slot < 0) {
-        const n = Math.ceil(-slot / 2);
+        // A space directly below the staff (e.g. slot -1) needs no ledger
+        // line of its own -- only lines strictly beyond it do.
+        const n = -Math.ceil(slot / 2);
         for (let i = 1; i <= n; i++) slots.push(-2 * i);
       } else if (slot > 8) {
-        const n = Math.ceil((slot - 8) / 2);
+        const n = Math.floor((slot - 8) / 2);
         for (let i = 1; i <= n; i++) slots.push(8 + 2 * i);
       }
       return slots;
@@ -335,7 +409,9 @@
       const midi = key.rootMidi + key.steps[degree] + octaveShift * 12;
       const duration = DURATION_NAMES[durationSeed % 3];
       const slot = key.baseLetterIndex + degree + octaveShift * 7 - 2; // E4 (bottom line) = slot 0
-      return { midi, duration, slot };
+      const letter = NATURAL_LETTER_ORDER[(key.baseLetterIndex + degree) % 7];
+      const accidental = key.signature.letters.includes(letter) ? key.signature.type : null;
+      return { midi, duration, slot, accidental };
     }
 
     // Returns an array of 1 or 2 note specs for a single letter (see
@@ -373,31 +449,109 @@
     let audioCtx = null;
     let lastActiveEl = null;
 
-    // Scales a text-rendered glyph (clef, rest) to a target pixel span using
-    // its actual rendered bounding box, rather than guessing a font-size --
-    // this keeps the glyph correctly sized relative to the staff lines
-    // regardless of which font the browser substitutes for the character.
-    function fitGlyphVertically(glyphEl, targetTopY, targetBottomY, anchorX, align) {
-      let bbox = null;
-      try {
-        if (typeof glyphEl.getBBox === "function") bbox = glyphEl.getBBox();
-      } catch (e) {
-        bbox = null;
-      }
-      if (!bbox || !bbox.height) return null;
-      const scale = (targetBottomY - targetTopY) / bbox.height;
-      const left = align === "center" ? anchorX - (bbox.width * scale) / 2 : anchorX;
-      const translateX = left - bbox.x * scale;
-      const translateY = targetTopY - bbox.y * scale;
-      glyphEl.setAttribute("transform", `translate(${translateX} ${translateY}) scale(${scale})`);
-      return { left: translateX + bbox.x * scale, right: translateX + (bbox.x + bbox.width) * scale };
+    // Hand-drawn treble clef, anchored so its main loop sits exactly on the
+    // G line (slot 2) and the rest of it spans a fixed range around that --
+    // drawing it ourselves (rather than using a Unicode musical-symbol
+    // character) means it lines up correctly on every browser/font instead
+    // of depending on font-specific glyph proportions.
+    function buildClefGlyph(originX, originY) {
+      const g = document.createElementNS(SVG_NS, "g");
+      g.setAttribute("class", "clef-glyph");
+
+      const ring = document.createElementNS(SVG_NS, "circle");
+      ring.setAttribute("cx", originX);
+      ring.setAttribute("cy", originY);
+      ring.setAttribute("r", 13);
+      ring.setAttribute("class", "clef-ring");
+      g.appendChild(ring);
+
+      const tail = document.createElementNS(SVG_NS, "path");
+      tail.setAttribute(
+        "d",
+        `M ${originX + 10} ${originY + 4} C ${originX + 20} ${originY + 16}, ${originX + 16} ${originY + 34}, ${originX} ${originY + 42} ` +
+          `C ${originX - 12} ${originY + 47}, ${originX - 22} ${originY + 40}, ${originX - 20} ${originY + 30} ` +
+          `C ${originX - 19} ${originY + 24}, ${originX - 12} ${originY + 22}, ${originX - 9} ${originY + 26}`
+      );
+      tail.setAttribute("class", "clef-stroke");
+      g.appendChild(tail);
+
+      const body = document.createElementNS(SVG_NS, "path");
+      body.setAttribute(
+        "d",
+        `M ${originX - 9} ${originY - 9} C ${originX - 24} ${originY - 24}, ${originX + 22} ${originY - 36}, ${originX + 14} ${originY - 58} ` +
+          `C ${originX + 9} ${originY - 76}, ${originX - 14} ${originY - 78}, ${originX - 12} ${originY - 94} ` +
+          `C ${originX - 11} ${originY - 104}, ${originX + 2} ${originY - 106}, ${originX + 6} ${originY - 98}`
+      );
+      body.setAttribute("class", "clef-stroke");
+      g.appendChild(body);
+
+      const dot = document.createElementNS(SVG_NS, "circle");
+      dot.setAttribute("cx", originX + 6);
+      dot.setAttribute("cy", originY - 98);
+      dot.setAttribute("r", 3);
+      dot.setAttribute("class", "clef-dot");
+      g.appendChild(dot);
+
+      return { el: g, left: originX - 24, right: originX + 22 };
+    }
+
+    // Hand-drawn accidental marks, same rationale as the clef/rest glyphs:
+    // drawing our own shapes means they're never at the mercy of a font's
+    // (often missing) coverage of musical symbols.
+    function buildSharpGlyph(x, y) {
+      const g = document.createElementNS(SVG_NS, "g");
+      g.setAttribute("class", "accidental");
+      const mk = (x1, y1, x2, y2, cls) => {
+        const l = document.createElementNS(SVG_NS, "line");
+        l.setAttribute("x1", x1);
+        l.setAttribute("y1", y1);
+        l.setAttribute("x2", x2);
+        l.setAttribute("y2", y2);
+        l.setAttribute("class", cls);
+        g.appendChild(l);
+      };
+      mk(x - 3, y - 9, x - 4, y + 9, "accidental-stroke accidental-thin");
+      mk(x + 3, y - 9, x + 2, y + 9, "accidental-stroke accidental-thin");
+      mk(x - 6, y - 3, x + 6, y - 5, "accidental-stroke accidental-thick");
+      mk(x - 6, y + 5, x + 6, y + 3, "accidental-stroke accidental-thick");
+      return g;
+    }
+
+    function buildFlatGlyph(x, y) {
+      const g = document.createElementNS(SVG_NS, "g");
+      g.setAttribute("class", "accidental");
+
+      const stem = document.createElementNS(SVG_NS, "line");
+      stem.setAttribute("x1", x - 3);
+      stem.setAttribute("y1", y - 11);
+      stem.setAttribute("x2", x - 3);
+      stem.setAttribute("y2", y + 7);
+      stem.setAttribute("class", "accidental-stroke accidental-thin");
+      g.appendChild(stem);
+
+      const bowl = document.createElementNS(SVG_NS, "path");
+      bowl.setAttribute(
+        "d",
+        `M ${x - 3} ${y} C ${x + 2} ${y - 2}, ${x + 6} ${y + 2}, ${x + 2} ${y + 6} ` +
+          `C ${x - 1} ${y + 8}, ${x - 3} ${y + 7}, ${x - 3} ${y + 4} Z`
+      );
+      bowl.setAttribute("class", "accidental-fill");
+      g.appendChild(bowl);
+
+      return g;
+    }
+
+    function buildAccidentalGlyph(type, x, y) {
+      return type === "sharp" ? buildSharpGlyph(x, y) : buildFlatGlyph(x, y);
     }
 
     // Builds a quarter/half/eighth notehead + stem (+ flag for eighths) as a
     // single group, matching standard notation: open head for half notes,
     // filled for quarter/eighth, stem direction flips at the middle line so
     // stems never run off the top/bottom of the staff for normal-range notes.
-    function buildNoteGlyph(x, y, duration, slot) {
+    // An accidental (if the key signature affects this letter) is drawn
+    // into the same group so it highlights along with the note.
+    function buildNoteGlyph(x, y, duration, slot, accidental) {
       const g = document.createElementNS(SVG_NS, "g");
       g.setAttribute("class", "note-glyph");
 
@@ -405,6 +559,10 @@
       const headRY = 5;
       const stemUp = slot < 4; // middle line (B4) is the flip point
       const stemLength = LINE_SPACING * 3.5;
+
+      if (accidental) {
+        g.appendChild(buildAccidentalGlyph(accidental, x - 11, y));
+      }
 
       const notehead = document.createElementNS(SVG_NS, "ellipse");
       notehead.setAttribute("cx", x);
@@ -467,38 +625,55 @@
       return g;
     }
 
-    function buildStaff(events) {
+    function buildStaff(events, signature) {
       const wrap = document.getElementById("staff-wrap");
       wrap.innerHTML = "";
       lastActiveEl = null;
 
       const layoutEvents = events.filter((e) => e.type === "note" || e.type === "rest");
       const noteSlots = events.filter((e) => e.type === "note").map((e) => e.spec.slot);
+      const sigSlots = signature.type === "sharp" ? SHARP_SIG_SLOTS : FLAT_SIG_SLOTS;
+      const sigSlotsUsed = sigSlots.slice(0, signature.count);
 
       // Canvas grows to fit any ledger notes/stems; the clef and rest glyphs
       // always target the same fixed slot range so their size stays constant.
-      const maxSlot = Math.max(10, ...noteSlots.map((s) => s + 3));
-      const minSlot = Math.min(-6, ...noteSlots.map((s) => s - 3));
+      const maxSlot = Math.max(10, ...noteSlots.map((s) => s + 3), ...sigSlotsUsed);
+      const minSlot = Math.min(-6, ...noteSlots.map((s) => s - 3), ...sigSlotsUsed);
       const TOP_PAD = 14;
       const BOTTOM_PAD = 14;
       const height = TOP_PAD + (maxSlot - minSlot) * HALF_SPACING + BOTTOM_PAD;
       const slotToY = (slot) => TOP_PAD + (maxSlot - slot) * HALF_SPACING;
 
       const CLEF_X = 10;
-      const NOTE_SPACING = 32;
+      const SIG_SPACING = 13;
+      const NOTE_SPACING = 36;
 
       const svg = document.createElementNS(SVG_NS, "svg");
       svg.setAttribute("height", height);
       wrap.appendChild(svg);
 
-      const clef = document.createElementNS(SVG_NS, "text");
-      clef.setAttribute("class", "clef-glyph");
-      clef.textContent = "\u{1D11E}";
-      svg.appendChild(clef);
+      const clef = buildClefGlyph(CLEF_X + 24, slotToY(2));
+      svg.appendChild(clef.el);
 
-      const clefBounds = fitGlyphVertically(clef, slotToY(10), slotToY(-6), CLEF_X, "left");
-      const clefRight = clefBounds ? clefBounds.right : CLEF_X + 50;
-      const START_X = clefRight + 20;
+      // Key signature: one accidental per affected letter, right after the
+      // clef, using the same fixed staff positions real notation does.
+      let sigX = clef.right + 14;
+      sigSlotsUsed.forEach((slot) => {
+        ledgerSlotsFor(slot).forEach((lslot) => {
+          const ly = slotToY(lslot);
+          const lline = document.createElementNS(SVG_NS, "line");
+          lline.setAttribute("x1", sigX - 9);
+          lline.setAttribute("x2", sigX + 9);
+          lline.setAttribute("y1", ly);
+          lline.setAttribute("y2", ly);
+          lline.setAttribute("class", "ledger-line");
+          svg.appendChild(lline);
+        });
+        svg.appendChild(buildAccidentalGlyph(signature.type, sigX, slotToY(slot)));
+        sigX += SIG_SPACING;
+      });
+
+      const START_X = (signature.count > 0 ? sigX + 8 : clef.right + 20);
       const width = Math.max(300, START_X + layoutEvents.length * NOTE_SPACING + 30);
       svg.setAttribute("width", width);
 
@@ -510,7 +685,7 @@
         line.setAttribute("y1", y);
         line.setAttribute("y2", y);
         line.setAttribute("class", "staff-line");
-        svg.insertBefore(line, clef);
+        svg.insertBefore(line, clef.el);
       });
 
       layoutEvents.forEach((ev, i) => {
@@ -537,7 +712,7 @@
           svg.appendChild(lline);
         });
 
-        const glyph = buildNoteGlyph(x, y, ev.spec.duration, ev.spec.slot);
+        const glyph = buildNoteGlyph(x, y, ev.spec.duration, ev.spec.slot, ev.spec.accidental);
         svg.appendChild(glyph);
 
         ev.el = glyph;
@@ -588,7 +763,7 @@
         // other punctuation is skipped entirely (no time advance)
       }
 
-      buildStaff(events);
+      buildStaff(events, selectedKey.signature);
 
       // Pass 2: schedule audio playback and the matching visual highlight.
       const scheduleAt = audioCtx.currentTime;
