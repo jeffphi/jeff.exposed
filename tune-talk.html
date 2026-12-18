@@ -1,0 +1,276 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Tune Talk</title>
+  <meta name="description" content="Type a message, pick a musical key, and hear it played back as a melody." />
+  <link rel="icon" href="/assets/Profile-J.jpg" />
+  <style>
+    :root {
+      --bg: #fbf4ea;
+      --panel: #ffffff;
+      --text: #2b2420;
+      --muted: #7a6f63;
+      --line: #e9ddcb;
+      --accent: #c0522d;
+      --accent-soft: #f3e3d4;
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #1c1a17;
+        --panel: #272420;
+        --text: #f1e9dd;
+        --muted: #ab9f8f;
+        --line: #3a352e;
+        --accent: #e1794f;
+        --accent-soft: #3a2a21;
+      }
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    html,
+    body {
+      margin: 0;
+      padding: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+
+    main {
+      max-width: 640px;
+      margin: 0 auto;
+      padding: 32px 16px 60px;
+    }
+
+    header.hero h1 {
+      margin: 0 0 6px;
+      font-size: clamp(1.7em, 5vw, 2.3em);
+    }
+
+    header.hero p {
+      margin: 0 0 20px;
+      color: var(--muted);
+      font-size: 0.95rem;
+      line-height: 1.5;
+    }
+
+    .field {
+      margin-bottom: 16px;
+    }
+
+    .field label {
+      display: block;
+      font-size: 0.85rem;
+      font-weight: 600;
+      color: var(--muted);
+      margin-bottom: 6px;
+    }
+
+    textarea {
+      width: 100%;
+      min-height: 110px;
+      padding: 12px;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      background: var(--panel);
+      color: var(--text);
+      font-family: inherit;
+      font-size: 1rem;
+      resize: vertical;
+    }
+
+    select {
+      padding: 8px 10px;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      background: var(--panel);
+      color: var(--text);
+      font-family: inherit;
+      font-size: 0.9rem;
+    }
+
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      align-items: center;
+      margin-bottom: 10px;
+    }
+
+    .play-btn {
+      border: 1px solid var(--accent);
+      background: var(--accent-soft);
+      color: var(--accent);
+      padding: 10px 20px;
+      border-radius: 10px;
+      font-size: 0.95rem;
+      font-weight: 700;
+      cursor: pointer;
+      font-family: inherit;
+    }
+
+    .play-btn:hover:not(:disabled) {
+      filter: brightness(0.96);
+    }
+
+    .play-btn:disabled {
+      opacity: 0.55;
+      cursor: default;
+    }
+
+    .hint {
+      font-size: 0.8rem;
+      color: var(--muted);
+      line-height: 1.5;
+    }
+
+    footer {
+      margin-top: 28px;
+      padding-top: 16px;
+      border-top: 1px solid var(--line);
+      color: var(--muted);
+      font-size: 0.8rem;
+      line-height: 1.6;
+    }
+  </style>
+</head>
+
+<body>
+  <main>
+    <header class="hero">
+      <h1>Tune Talk</h1>
+      <p>
+        Type a message, pick a key, and hit Play. Each letter becomes a note from
+        that key's major scale &mdash; which letter picks the pitch, and the letter
+        also decides whether it's played as an eighth, quarter, or half note.
+        Spaces become a short rest; everything else is just skipped for now.
+      </p>
+    </header>
+
+    <div class="field">
+      <label for="message">Message</label>
+      <textarea id="message" placeholder="Type something to hear it played...">Hello world</textarea>
+    </div>
+
+    <div class="controls">
+      <div class="field" style="margin-bottom:0;">
+        <label for="key-select">Key</label>
+        <select id="key-select"></select>
+      </div>
+      <button class="play-btn" id="play-btn">Play Message</button>
+    </div>
+
+    <p class="hint" id="hint"></p>
+
+    <footer>
+      A little toy for turning text into a melody. First pass &mdash; encoding
+      scheme is likely to change.
+    </footer>
+  </main>
+
+  <script>
+    const KEY_NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+    const KEYS = KEY_NAMES.map((name, i) => ({ name, rootMidi: 60 + i })); // 60 = root octave reference
+    const MAJOR_SCALE_STEPS = [0, 2, 4, 5, 7, 9, 11];
+    const DURATION_NAMES = ["eighth", "quarter", "half"];
+
+    const BPM = 96;
+    const QUARTER_SEC = 60 / BPM;
+    const DURATION_SEC = {
+      eighth: QUARTER_SEC / 2,
+      quarter: QUARTER_SEC,
+      half: QUARTER_SEC * 2,
+    };
+
+    const keySelect = document.getElementById("key-select");
+    KEYS.forEach((k, i) => {
+      const opt = document.createElement("option");
+      opt.value = i;
+      opt.textContent = `${k.name} Major`;
+      if (k.name === "C") opt.selected = true;
+      keySelect.appendChild(opt);
+    });
+
+    // Each letter a-z maps to a scale degree (pitch within the key) and an
+    // octave bump, plus a note duration -- deterministic so the same word
+    // always sounds the same, but varied enough that it doesn't feel like a
+    // single repeating phrase.
+    function charToNoteSpec(ch, rootMidi) {
+      const code = ch.toLowerCase().charCodeAt(0) - 97; // 'a' -> 0 .. 'z' -> 25
+      if (code < 0 || code > 25) return null;
+      const degree = code % 7;
+      const octaveShift = Math.floor(code / 7); // 0..3
+      const midi = rootMidi + MAJOR_SCALE_STEPS[degree] + octaveShift * 12;
+      const duration = DURATION_NAMES[code % 3];
+      return { midi, duration };
+    }
+
+    function midiToFreq(midi) {
+      return 440 * Math.pow(2, (midi - 69) / 12);
+    }
+
+    function scheduleNote(ctx, startTime, midi, durationSec) {
+      const osc = ctx.createOscillator();
+      osc.type = "triangle";
+      osc.frequency.value = midiToFreq(midi);
+
+      const gain = ctx.createGain();
+      const attack = 0.012;
+      const noteEnd = startTime + durationSec * 0.85; // leave a gap before the next note
+      const release = Math.min(0.06, durationSec * 0.25);
+
+      gain.gain.setValueAtTime(0, startTime);
+      gain.gain.linearRampToValueAtTime(0.28, startTime + attack);
+      gain.gain.setValueAtTime(0.28, Math.max(startTime + attack, noteEnd - release));
+      gain.gain.linearRampToValueAtTime(0, noteEnd);
+
+      osc.connect(gain).connect(ctx.destination);
+      osc.start(startTime);
+      osc.stop(noteEnd + 0.02);
+    }
+
+    let audioCtx = null;
+
+    function playMessage() {
+      const text = document.getElementById("message").value;
+      if (!text.trim()) return;
+
+      const rootMidi = KEYS[Number(keySelect.value)].rootMidi;
+
+      if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      if (audioCtx.state === "suspended") audioCtx.resume();
+
+      const playBtn = document.getElementById("play-btn");
+      playBtn.disabled = true;
+
+      let t = audioCtx.currentTime + 0.15;
+      for (const ch of text) {
+        if (/[a-z]/i.test(ch)) {
+          const spec = charToNoteSpec(ch, rootMidi);
+          const durationSec = DURATION_SEC[spec.duration];
+          scheduleNote(audioCtx, t, spec.midi, durationSec);
+          t += durationSec;
+        } else if (/\s/.test(ch)) {
+          t += DURATION_SEC.eighth;
+        }
+        // other punctuation is skipped entirely (no time advance)
+      }
+
+      const totalMs = (t - audioCtx.currentTime) * 1000;
+      setTimeout(() => {
+        playBtn.disabled = false;
+      }, Math.max(0, totalMs));
+    }
+
+    document.getElementById("play-btn").addEventListener("click", playMessage);
+  </script>
+</body>
+
+</html>
