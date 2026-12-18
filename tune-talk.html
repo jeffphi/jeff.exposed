@@ -146,20 +146,62 @@
       stroke-width: 1.4;
     }
 
-    .note-head {
+    .note-head,
+    .note-stem,
+    .note-flag {
       fill: var(--muted);
+      stroke: none;
       opacity: 0.55;
-      transition: fill 0.12s ease, opacity 0.12s ease;
+      transition: fill 0.12s ease, stroke 0.12s ease, opacity 0.12s ease;
     }
 
-    .note-head.active {
+    .note-head-open {
+      fill: var(--panel);
+      stroke: var(--muted);
+      stroke-width: 1.5;
+    }
+
+    .note-stem {
+      fill: none;
+      stroke: var(--muted);
+      stroke-width: 1.4;
+    }
+
+    .note-glyph.active .note-head {
+      fill: var(--accent);
+      opacity: 1;
+    }
+
+    .note-glyph.active .note-head-open {
+      fill: var(--accent-soft);
+      stroke: var(--accent);
+    }
+
+    .note-glyph.active .note-stem {
+      stroke: var(--accent);
+      opacity: 1;
+    }
+
+    .note-glyph.active .note-flag {
       fill: var(--accent);
       opacity: 1;
     }
 
     .clef-glyph {
-      font-size: 58px;
+      font-size: 80px;
       fill: var(--text);
+    }
+
+    .rest-glyph {
+      font-size: 40px;
+      fill: var(--muted);
+      opacity: 0.55;
+      transition: fill 0.12s ease, opacity 0.12s ease;
+    }
+
+    .rest-glyph.active {
+      fill: var(--accent);
+      opacity: 1;
     }
 
     footer {
@@ -241,14 +283,8 @@
     // exactly once per octave, "root letter + scale degree" lands on the
     // correct natural-letter position regardless of major/minor or sharps.
     const SVG_NS = "http://www.w3.org/2000/svg";
-    const STAFF_HEIGHT = 150;
     const LINE_SPACING = 14;
     const HALF_SPACING = LINE_SPACING / 2;
-    const STAFF_BOTTOM_Y = 100; // y of the E4 (bottom) staff line
-
-    function slotToY(slot) {
-      return STAFF_BOTTOM_Y - slot * HALF_SPACING;
-    }
 
     function ledgerSlotsFor(slot) {
       const slots = [];
@@ -326,21 +362,105 @@
     let audioCtx = null;
     let lastActiveEl = null;
 
+    // Scales a text-rendered glyph (clef, rest) to a target pixel span using
+    // its actual rendered bounding box, rather than guessing a font-size --
+    // this keeps the glyph correctly sized relative to the staff lines
+    // regardless of which font the browser substitutes for the character.
+    function fitGlyphVertically(glyphEl, targetTopY, targetBottomY, anchorX, align) {
+      let bbox = null;
+      try {
+        if (typeof glyphEl.getBBox === "function") bbox = glyphEl.getBBox();
+      } catch (e) {
+        bbox = null;
+      }
+      if (!bbox || !bbox.height) return null;
+      const scale = (targetBottomY - targetTopY) / bbox.height;
+      const left = align === "center" ? anchorX - (bbox.width * scale) / 2 : anchorX;
+      const translateX = left - bbox.x * scale;
+      const translateY = targetTopY - bbox.y * scale;
+      glyphEl.setAttribute("transform", `translate(${translateX} ${translateY}) scale(${scale})`);
+      return { left: translateX + bbox.x * scale, right: translateX + (bbox.x + bbox.width) * scale };
+    }
+
+    // Builds a quarter/half/eighth notehead + stem (+ flag for eighths) as a
+    // single group, matching standard notation: open head for half notes,
+    // filled for quarter/eighth, stem direction flips at the middle line so
+    // stems never run off the top/bottom of the staff for normal-range notes.
+    function buildNoteGlyph(x, y, duration, slot) {
+      const g = document.createElementNS(SVG_NS, "g");
+      g.setAttribute("class", "note-glyph");
+
+      const headRX = 6.5;
+      const headRY = 5;
+      const stemUp = slot < 4; // middle line (B4) is the flip point
+      const stemLength = LINE_SPACING * 3.5;
+
+      const notehead = document.createElementNS(SVG_NS, "ellipse");
+      notehead.setAttribute("cx", x);
+      notehead.setAttribute("cy", y);
+      notehead.setAttribute("rx", headRX);
+      notehead.setAttribute("ry", headRY);
+      notehead.setAttribute("transform", `rotate(-18 ${x} ${y})`);
+      notehead.setAttribute("class", duration === "half" ? "note-head note-head-open" : "note-head");
+      g.appendChild(notehead);
+
+      const stemX = stemUp ? x + headRX - 1.5 : x - headRX + 1.5;
+      const stemY2 = stemUp ? y - stemLength : y + stemLength;
+      const stem = document.createElementNS(SVG_NS, "line");
+      stem.setAttribute("x1", stemX);
+      stem.setAttribute("y1", y);
+      stem.setAttribute("x2", stemX);
+      stem.setAttribute("y2", stemY2);
+      stem.setAttribute("class", "note-stem");
+      g.appendChild(stem);
+
+      if (duration === "eighth") {
+        const flag = document.createElementNS(SVG_NS, "path");
+        const d = stemUp
+          ? `M ${stemX} ${stemY2} C ${stemX + 10} ${stemY2 + 4}, ${stemX + 11} ${stemY2 + 14}, ${stemX + 2} ${stemY2 + 20} C ${stemX + 8} ${stemY2 + 12}, ${stemX + 4} ${stemY2 + 6}, ${stemX} ${stemY2 + 4} Z`
+          : `M ${stemX} ${stemY2} C ${stemX - 10} ${stemY2 - 4}, ${stemX - 11} ${stemY2 - 14}, ${stemX - 2} ${stemY2 - 20} C ${stemX - 8} ${stemY2 - 12}, ${stemX - 4} ${stemY2 - 6}, ${stemX} ${stemY2 - 4} Z`;
+        flag.setAttribute("d", d);
+        flag.setAttribute("class", "note-flag");
+        g.appendChild(flag);
+      }
+
+      return g;
+    }
+
     function buildStaff(events) {
       const wrap = document.getElementById("staff-wrap");
       wrap.innerHTML = "";
       lastActiveEl = null;
 
-      const noteEvents = events.filter((e) => e.type === "note");
-      const CLEF_X = 6;
-      const START_X = 70;
-      const NOTE_SPACING = 26;
-      const width = Math.max(300, START_X + noteEvents.length * NOTE_SPACING + 30);
+      const layoutEvents = events.filter((e) => e.type === "note" || e.type === "rest");
+      const noteSlots = events.filter((e) => e.type === "note").map((e) => e.spec.slot);
+
+      // Canvas grows to fit any ledger notes/stems; the clef and rest glyphs
+      // always target the same fixed slot range so their size stays constant.
+      const maxSlot = Math.max(10, ...noteSlots.map((s) => s + 3));
+      const minSlot = Math.min(-6, ...noteSlots.map((s) => s - 3));
+      const TOP_PAD = 14;
+      const BOTTOM_PAD = 14;
+      const height = TOP_PAD + (maxSlot - minSlot) * HALF_SPACING + BOTTOM_PAD;
+      const slotToY = (slot) => TOP_PAD + (maxSlot - slot) * HALF_SPACING;
+
+      const CLEF_X = 10;
+      const NOTE_SPACING = 32;
 
       const svg = document.createElementNS(SVG_NS, "svg");
-      svg.setAttribute("width", width);
-      svg.setAttribute("height", STAFF_HEIGHT);
+      svg.setAttribute("height", height);
       wrap.appendChild(svg);
+
+      const clef = document.createElementNS(SVG_NS, "text");
+      clef.setAttribute("class", "clef-glyph");
+      clef.textContent = "\u{1D11E}";
+      svg.appendChild(clef);
+
+      const clefBounds = fitGlyphVertically(clef, slotToY(10), slotToY(-6), CLEF_X, "left");
+      const clefRight = clefBounds ? clefBounds.right : CLEF_X + 50;
+      const START_X = clefRight + 20;
+      const width = Math.max(300, START_X + layoutEvents.length * NOTE_SPACING + 30);
+      svg.setAttribute("width", width);
 
       [0, 2, 4, 6, 8].forEach((slot) => {
         const y = slotToY(slot);
@@ -350,18 +470,23 @@
         line.setAttribute("y1", y);
         line.setAttribute("y2", y);
         line.setAttribute("class", "staff-line");
-        svg.appendChild(line);
+        svg.insertBefore(line, clef);
       });
 
-      const clef = document.createElementNS(SVG_NS, "text");
-      clef.setAttribute("x", CLEF_X);
-      clef.setAttribute("y", slotToY(2) + 28);
-      clef.setAttribute("class", "clef-glyph");
-      clef.textContent = "\u{1D11E}";
-      svg.appendChild(clef);
-
-      noteEvents.forEach((ev, i) => {
+      layoutEvents.forEach((ev, i) => {
         const x = START_X + i * NOTE_SPACING;
+
+        if (ev.type === "rest") {
+          const rest = document.createElementNS(SVG_NS, "text");
+          rest.setAttribute("class", "rest-glyph");
+          rest.textContent = "\u{1D13E}"; // eighth rest
+          svg.appendChild(rest);
+          fitGlyphVertically(rest, slotToY(7), slotToY(1), x, "center");
+          ev.el = rest;
+          ev.x = x;
+          return;
+        }
+
         const y = slotToY(ev.spec.slot);
 
         ledgerSlotsFor(ev.spec.slot).forEach((lslot) => {
@@ -375,16 +500,10 @@
           svg.appendChild(lline);
         });
 
-        const notehead = document.createElementNS(SVG_NS, "ellipse");
-        notehead.setAttribute("cx", x);
-        notehead.setAttribute("cy", y);
-        notehead.setAttribute("rx", 6.5);
-        notehead.setAttribute("ry", 5);
-        notehead.setAttribute("transform", `rotate(-18 ${x} ${y})`);
-        notehead.setAttribute("class", "note-head");
-        svg.appendChild(notehead);
+        const glyph = buildNoteGlyph(x, y, ev.spec.duration, ev.spec.slot);
+        svg.appendChild(glyph);
 
-        ev.el = notehead;
+        ev.el = glyph;
         ev.x = x;
       });
 
@@ -426,6 +545,7 @@
             t += d;
           }
         } else if (/\s/.test(ch)) {
+          events.push({ type: "rest", startTime: t, durationSec: durationSec.eighth });
           t += durationSec.eighth;
         }
         // other punctuation is skipped entirely (no time advance)
@@ -436,8 +556,8 @@
       // Pass 2: schedule audio playback and the matching visual highlight.
       const scheduleAt = audioCtx.currentTime;
       events.forEach((ev) => {
-        if (ev.type !== "note") return;
-        scheduleNote(audioCtx, ev.startTime, ev.spec.midi, ev.durationSec);
+        if (ev.type !== "note" && ev.type !== "rest") return;
+        if (ev.type === "note") scheduleNote(audioCtx, ev.startTime, ev.spec.midi, ev.durationSec);
         const delayMs = Math.max(0, (ev.startTime - scheduleAt) * 1000);
         setTimeout(() => highlightNote(ev), delayMs);
       });
