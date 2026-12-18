@@ -177,8 +177,12 @@
 
   <script>
     const KEY_NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
-    const KEYS = KEY_NAMES.map((name, i) => ({ name, rootMidi: 60 + i })); // 60 = root octave reference
     const MAJOR_SCALE_STEPS = [0, 2, 4, 5, 7, 9, 11];
+    const MINOR_SCALE_STEPS = [0, 2, 3, 5, 7, 8, 10]; // natural minor
+    const KEYS = [
+      ...KEY_NAMES.map((name, i) => ({ name, mode: "Major", rootMidi: 60 + i, steps: MAJOR_SCALE_STEPS })),
+      ...KEY_NAMES.map((name, i) => ({ name, mode: "Minor", rootMidi: 60 + i, steps: MINOR_SCALE_STEPS })),
+    ];
     const DURATION_NAMES = ["eighth", "quarter", "half"];
 
     const BPM = 96;
@@ -193,8 +197,8 @@
     KEYS.forEach((k, i) => {
       const opt = document.createElement("option");
       opt.value = i;
-      opt.textContent = `${k.name} Major`;
-      if (k.name === "C") opt.selected = true;
+      opt.textContent = `${k.name} ${k.mode}`;
+      if (k.name === "C" && k.mode === "Major") opt.selected = true;
       keySelect.appendChild(opt);
     });
 
@@ -202,12 +206,12 @@
     // octave bump, plus a note duration -- deterministic so the same word
     // always sounds the same, but varied enough that it doesn't feel like a
     // single repeating phrase.
-    function charToNoteSpec(ch, rootMidi) {
+    function charToNoteSpec(ch, rootMidi, scaleSteps) {
       const code = ch.toLowerCase().charCodeAt(0) - 97; // 'a' -> 0 .. 'z' -> 25
       if (code < 0 || code > 25) return null;
       const degree = code % 7;
       const octaveShift = Math.floor(code / 7); // 0..3
-      const midi = rootMidi + MAJOR_SCALE_STEPS[degree] + octaveShift * 12;
+      const midi = rootMidi + scaleSteps[degree] + octaveShift * 12;
       const duration = DURATION_NAMES[code % 3];
       return { midi, duration };
     }
@@ -242,7 +246,9 @@
       const text = document.getElementById("message").value;
       if (!text.trim()) return;
 
-      const rootMidi = KEYS[Number(keySelect.value)].rootMidi;
+      const selectedKey = KEYS[Number(keySelect.value)];
+      const rootMidi = selectedKey.rootMidi;
+      const scaleSteps = selectedKey.steps;
 
       if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
       if (audioCtx.state === "suspended") audioCtx.resume();
@@ -253,7 +259,7 @@
       let t = audioCtx.currentTime + 0.15;
       for (const ch of text) {
         if (/[a-z]/i.test(ch)) {
-          const spec = charToNoteSpec(ch, rootMidi);
+          const spec = charToNoteSpec(ch, rootMidi, scaleSteps);
           const durationSec = DURATION_SEC[spec.duration];
           scheduleNote(audioCtx, t, spec.midi, durationSec);
           t += durationSec;
