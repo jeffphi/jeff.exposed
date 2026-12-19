@@ -328,12 +328,25 @@
     }
 
     function buildKey(name, i, mode, steps) {
+      // Keep every key's tonic within about an octave of the others, rather
+      // than letting it climb a full octave higher as the chromatic index
+      // increases (the old "rootMidi: 60 + i"). Without this, a key like B
+      // -- whose root is already almost an octave above C's -- compounds
+      // with its root letter also sitting higher on the staff, so its
+      // two-octave range ends up visually (and audibly) far higher than
+      // other keys for no reason the user chose. Shifting the root down an
+      // octave for the upper half of the chromatic scale picks whichever
+      // octave keeps it closest to the others, and the matching -7 (one
+      // octave of diatonic slots) keeps the staff position in sync with it.
+      const octaveDown = i > 6;
+      const rootMidi = 60 + i - (octaveDown ? 12 : 0);
       return {
         name,
         mode,
-        rootMidi: 60 + i,
+        rootMidi,
         steps,
         baseLetterIndex: NATURAL_LETTER_ORDER.indexOf(name[0]),
+        slotOctaveAdjust: octaveDown ? -7 : 0,
         signature: keySignatureFor(i, mode),
       };
     }
@@ -403,7 +416,7 @@
       const octaveShift = Math.floor(slotIndex / 7); // 0 or 1
       const midi = key.rootMidi + key.steps[degree] + octaveShift * 12;
       const duration = DURATION_NAMES[durationSeed % 3];
-      const slot = key.baseLetterIndex + degree + octaveShift * 7 - 2; // E4 (bottom line) = slot 0
+      const slot = key.baseLetterIndex + degree + octaveShift * 7 - 2 + key.slotOctaveAdjust; // E4 (bottom line) = slot 0
       const letter = NATURAL_LETTER_ORDER[(key.baseLetterIndex + degree) % 7];
       const accidental = key.signature.letters.includes(letter) ? key.signature.type : null;
       return { midi, duration, slot, accidental };
