@@ -196,10 +196,6 @@
       stroke-linejoin: round;
     }
 
-    .clef-dot {
-      fill: var(--text);
-    }
-
     .rest-mark {
       fill: var(--muted);
       opacity: 0.55;
@@ -475,22 +471,27 @@
       tail.setAttribute("class", "clef-stroke");
       g.appendChild(tail);
 
+      // Stem rising from the main loop to a small top ring. This used to
+      // end in a tight hand-drawn curl, but a bezier curl that only *just*
+      // closes on itself renders as an open hook in some browsers (Firefox)
+      // and a closed loop in others (Chrome) -- the same ambiguity the
+      // Unicode clef glyph had, just at a smaller scale. A second circle,
+      // like the main loop, has no such ambiguity.
       const body = document.createElementNS(SVG_NS, "path");
       body.setAttribute(
         "d",
         `M ${originX - 9} ${originY - 9} C ${originX - 24} ${originY - 24}, ${originX + 22} ${originY - 36}, ${originX + 14} ${originY - 58} ` +
-          `C ${originX + 9} ${originY - 76}, ${originX - 14} ${originY - 78}, ${originX - 12} ${originY - 94} ` +
-          `C ${originX - 11} ${originY - 104}, ${originX + 2} ${originY - 106}, ${originX + 6} ${originY - 98}`
+          `C ${originX + 10} ${originY - 74}, ${originX - 4} ${originY - 80}, ${originX - 10} ${originY - 86}`
       );
       body.setAttribute("class", "clef-stroke");
       g.appendChild(body);
 
-      const dot = document.createElementNS(SVG_NS, "circle");
-      dot.setAttribute("cx", originX + 6);
-      dot.setAttribute("cy", originY - 98);
-      dot.setAttribute("r", 3);
-      dot.setAttribute("class", "clef-dot");
-      g.appendChild(dot);
+      const topRing = document.createElementNS(SVG_NS, "circle");
+      topRing.setAttribute("cx", originX - 10);
+      topRing.setAttribute("cy", originY - 92);
+      topRing.setAttribute("r", 6.5);
+      topRing.setAttribute("class", "clef-ring");
+      g.appendChild(topRing);
 
       return { el: g, left: originX - 24, right: originX + 22 };
     }
