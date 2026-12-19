@@ -561,7 +561,7 @@
       const stemLength = LINE_SPACING * 3.5;
 
       if (accidental) {
-        g.appendChild(buildAccidentalGlyph(accidental, x - 11, y));
+        g.appendChild(buildAccidentalGlyph(accidental, x - 14, y));
       }
 
       const notehead = document.createElementNS(SVG_NS, "ellipse");
@@ -645,7 +645,7 @@
       const slotToY = (slot) => TOP_PAD + (maxSlot - slot) * HALF_SPACING;
 
       const CLEF_X = 10;
-      const SIG_SPACING = 13;
+      const SIG_SPACING = 18;
       const NOTE_SPACING = 36;
 
       const svg = document.createElementNS(SVG_NS, "svg");
@@ -673,7 +673,7 @@
         sigX += SIG_SPACING;
       });
 
-      const START_X = (signature.count > 0 ? sigX + 8 : clef.right + 20);
+      const START_X = (signature.count > 0 ? sigX + 12 : clef.right + 20);
       const width = Math.max(300, START_X + layoutEvents.length * NOTE_SPACING + 30);
       svg.setAttribute("width", width);
 
