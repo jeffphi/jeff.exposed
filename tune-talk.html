@@ -7,6 +7,9 @@
   <title>Tune Talk</title>
   <meta name="description" content="Type a message, pick a musical key, and hear it played back as a melody." />
   <link rel="icon" href="/assets/Profile-J.jpg" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Music&display=block" rel="stylesheet" />
   <style>
     :root {
       --bg: #fbf4ea;
@@ -187,13 +190,9 @@
       opacity: 1;
     }
 
-    .clef-ring,
-    .clef-stroke {
-      fill: none;
-      stroke: var(--text);
-      stroke-width: 5;
-      stroke-linecap: round;
-      stroke-linejoin: round;
+    .clef-text {
+      font-family: "Noto Music", serif;
+      fill: var(--text);
     }
 
     .rest-mark {
@@ -348,7 +347,7 @@
     // playback doesn't always feel the same; bumped up from the original
     // 80-110bpm range because that felt sluggish.
     const BPM_MIN = 100;
-    const BPM_MAX = 130;
+    const BPM_MAX = 180;
 
     function durationSecondsFor(bpm) {
       const quarterSec = 60 / bpm;
@@ -445,55 +444,53 @@
     let audioCtx = null;
     let lastActiveEl = null;
 
-    // Hand-drawn treble clef, anchored so its main loop sits exactly on the
-    // G line (slot 2) and the rest of it spans a fixed range around that --
-    // drawing it ourselves (rather than using a Unicode musical-symbol
-    // character) means it lines up correctly on every browser/font instead
-    // of depending on font-specific glyph proportions.
-    function buildClefGlyph(originX, originY) {
-      const g = document.createElementNS(SVG_NS, "g");
-      g.setAttribute("class", "clef-glyph");
+    // Hand-drawn bezier approximations of the treble clef kept drifting
+    // across browsers no matter how the curves were tuned -- Chrome and
+    // Firefox disagreed about whether a given curl reads as open or closed,
+    // so the shape itself was never reliable. Rendering the real Unicode
+    // G-clef character (U+1D11E) in a specific embedded web font (Noto
+    // Music, loaded via Google Fonts in <head>) sidesteps that: every
+    // browser draws the exact same font file, so a ratio measured once
+    // against that font's own metrics (in headless Chrome) lines the
+    // clef's spiral "eye" up on the G line in any browser, not just
+    // whichever one we happened to test in.
+    const CLEF_FONT_SIZE = 42;
+    const CLEF_ASCENT_RATIO = 1.387; // glyph top, above baseline, as a multiple of font-size
+    const CLEF_DESCENT_RATIO = 0.4; // glyph bottom, below baseline
+    const CLEF_EYE_OFFSET_RATIO = 0.133; // baseline, below the G line, that centers the eye on it
+    const CLEF_WIDTH_RATIO = 0.336;
 
-      const ring = document.createElementNS(SVG_NS, "circle");
-      ring.setAttribute("cx", originX);
-      ring.setAttribute("cy", originY);
-      ring.setAttribute("r", 13);
-      ring.setAttribute("class", "clef-ring");
-      g.appendChild(ring);
+    let clefFontReady = null;
+    function ensureClefFontLoaded() {
+      if (!clefFontReady) {
+        clefFontReady = document.fonts.load(`${CLEF_FONT_SIZE}px "Noto Music"`).catch(() => {});
+      }
+      return clefFontReady;
+    }
 
-      const tail = document.createElementNS(SVG_NS, "path");
-      tail.setAttribute(
-        "d",
-        `M ${originX + 10} ${originY + 4} C ${originX + 20} ${originY + 16}, ${originX + 16} ${originY + 34}, ${originX} ${originY + 42} ` +
-          `C ${originX - 12} ${originY + 47}, ${originX - 22} ${originY + 40}, ${originX - 20} ${originY + 30} ` +
-          `C ${originX - 19} ${originY + 24}, ${originX - 12} ${originY + 22}, ${originX - 9} ${originY + 26}`
-      );
-      tail.setAttribute("class", "clef-stroke");
-      g.appendChild(tail);
+    // Slot range (relative to the staff, same units as note positions) the
+    // clef's ink will occupy once drawn -- used to size the canvas before
+    // the glyph itself is built.
+    function clefSlotExtent() {
+      return {
+        topSlot: 2 + (CLEF_FONT_SIZE * CLEF_ASCENT_RATIO) / HALF_SPACING,
+        bottomSlot: 2 - (CLEF_FONT_SIZE * CLEF_DESCENT_RATIO) / HALF_SPACING,
+      };
+    }
 
-      // Stem rising from the main loop to a small top ring. This used to
-      // end in a tight hand-drawn curl, but a bezier curl that only *just*
-      // closes on itself renders as an open hook in some browsers (Firefox)
-      // and a closed loop in others (Chrome) -- the same ambiguity the
-      // Unicode clef glyph had, just at a smaller scale. A second circle,
-      // like the main loop, has no such ambiguity.
-      const body = document.createElementNS(SVG_NS, "path");
-      body.setAttribute(
-        "d",
-        `M ${originX - 9} ${originY - 9} C ${originX - 24} ${originY - 24}, ${originX + 22} ${originY - 36}, ${originX + 14} ${originY - 58} ` +
-          `C ${originX + 10} ${originY - 74}, ${originX - 4} ${originY - 80}, ${originX - 10} ${originY - 86}`
-      );
-      body.setAttribute("class", "clef-stroke");
-      g.appendChild(body);
+    function buildClefGlyph(originX, gLineY) {
+      const width = CLEF_FONT_SIZE * CLEF_WIDTH_RATIO;
+      const textX = originX - width / 2;
+      const baselineY = gLineY + CLEF_FONT_SIZE * CLEF_EYE_OFFSET_RATIO;
 
-      const topRing = document.createElementNS(SVG_NS, "circle");
-      topRing.setAttribute("cx", originX - 10);
-      topRing.setAttribute("cy", originY - 92);
-      topRing.setAttribute("r", 6.5);
-      topRing.setAttribute("class", "clef-ring");
-      g.appendChild(topRing);
+      const text = document.createElementNS(SVG_NS, "text");
+      text.setAttribute("x", textX);
+      text.setAttribute("y", baselineY);
+      text.setAttribute("font-size", CLEF_FONT_SIZE);
+      text.setAttribute("class", "clef-text");
+      text.textContent = "\u{1D11E}";
 
-      return { el: g, left: originX - 24, right: originX + 22 };
+      return { el: text, left: textX - 4, right: textX + width + 4 };
     }
 
     // Hand-drawn accidental marks, same rationale as the clef/rest glyphs:
@@ -636,10 +633,12 @@
       const sigSlots = signature.type === "sharp" ? SHARP_SIG_SLOTS : FLAT_SIG_SLOTS;
       const sigSlotsUsed = sigSlots.slice(0, signature.count);
 
-      // Canvas grows to fit any ledger notes/stems; the clef and rest glyphs
-      // always target the same fixed slot range so their size stays constant.
-      const maxSlot = Math.max(10, ...noteSlots.map((s) => s + 3), ...sigSlotsUsed);
-      const minSlot = Math.min(-6, ...noteSlots.map((s) => s - 3), ...sigSlotsUsed);
+      // Canvas grows to fit any ledger notes/stems, the key signature, and
+      // the clef's own ink (so a tall clef at the current font-size never
+      // gets clipped against the top/bottom of the SVG).
+      const clefExtent = clefSlotExtent();
+      const maxSlot = Math.max(10, clefExtent.topSlot, ...noteSlots.map((s) => s + 3), ...sigSlotsUsed);
+      const minSlot = Math.min(-6, clefExtent.bottomSlot, ...noteSlots.map((s) => s - 3), ...sigSlotsUsed);
       const TOP_PAD = 14;
       const BOTTOM_PAD = 14;
       const height = TOP_PAD + (maxSlot - minSlot) * HALF_SPACING + BOTTOM_PAD;
@@ -732,9 +731,14 @@
       wrap.scrollTo({ left: Math.max(0, ev.x - 80), behavior: "smooth" });
     }
 
-    function playMessage() {
+    async function playMessage() {
       const text = document.getElementById("message").value;
       if (!text.trim()) return;
+
+      // Make sure the clef's web font is actually available before we
+      // measure/draw against its metrics (it's requested in <head>, so this
+      // normally resolves immediately from cache).
+      await ensureClefFontLoaded();
 
       const selectedKey = KEYS[Number(keySelect.value)];
       const bpm = Math.round(BPM_MIN + Math.random() * (BPM_MAX - BPM_MIN));
