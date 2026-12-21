@@ -1009,8 +1009,8 @@ async function rearrangeWild(districtId, wildCardId) {
   const handMatch = human.hand.find(c => c.type === 'property' && c.district === districtId);
 
   const options = [];
-  if (handMatch) options.push({ label: `Swap in ${handMatch.name} (frees this Wild to your hand)`, run: () => doSwapWildForProperty(districtId, wildCardId) });
-  otherDistricts.forEach(id => options.push({ label: `Move to ${districtById(id).name}`, run: () => doMoveWild(districtId, id, wildCardId) }));
+  if (handMatch) options.push({ label: `Swap in ${handMatch.name} (frees this Wild to your hand)`, districtId, run: () => doSwapWildForProperty(districtId, wildCardId) });
+  otherDistricts.forEach(id => options.push({ label: `Move to ${districtById(id).name}`, districtId: id, run: () => doMoveWild(districtId, id, wildCardId) }));
   if (options.length === 0) return;
   if (options.length === 1) { options[0].run(); return; }
 
@@ -1018,7 +1018,7 @@ async function rearrangeWild(districtId, wildCardId) {
     modal.innerHTML = `<h3>Rearrange ${card.name}</h3><p>This Wild can be freely moved or swapped — it's always free, anytime on your turn.</p>`;
     const list = document.createElement('div'); list.className = 'choice-list';
     options.forEach((opt, i) => {
-      const btn = document.createElement('div'); btn.className = 'choice-btn';
+      const btn = document.createElement('div'); btn.className = 'choice-btn district-tinted'; btn.style.cssText = districtTintStyle(opt.districtId);
       btn.textContent = opt.label;
       btn.onclick = () => close(i);
       list.appendChild(btn);
@@ -1175,7 +1175,8 @@ async function requestPayment(payer, payee, amount) {
       list.innerHTML = '';
       pool.forEach(item => {
         const btn = document.createElement('div');
-        btn.className = 'choice-btn' + (chosen.has(item.card.id) ? ' selected' : '');
+        btn.className = 'choice-btn' + (chosen.has(item.card.id) ? ' selected' : '') + (item.district ? ' district-tinted' : '');
+        if (item.district) btn.style.cssText = districtTintStyle(item.district);
         btn.textContent = `${cardLabel(item.card)} — $${item.card.value}M`;
         btn.onclick = () => { chosen.has(item.card.id) ? chosen.delete(item.card.id) : chosen.add(item.card.id); renderList(); };
         list.appendChild(btn);
@@ -1283,7 +1284,7 @@ async function handleHumanCard(cardId) {
       const list = document.createElement('div'); list.className = 'choice-list';
       openDistricts.forEach(id => {
         const d = districtById(id);
-        const btn = document.createElement('div'); btn.className = 'choice-btn';
+        const btn = document.createElement('div'); btn.className = 'choice-btn district-tinted'; btn.style.cssText = districtTintStyle(id);
         btn.textContent = `${d.name} (${(human.board[id]||[]).length}/${d.size} built)`;
         btn.onclick = () => close({ kind: 'place', districtId: id });
         list.appendChild(btn);
@@ -1304,7 +1305,7 @@ async function handleHumanCard(cardId) {
       const list = document.createElement('div'); list.className = 'choice-list';
       if (card.action !== 'double_toll') {
         const playBtn = document.createElement('div'); playBtn.className = 'choice-btn';
-        playBtn.textContent = 'Play for effect';
+        playBtn.textContent = 'Play card';
         playBtn.onclick = () => close('play');
         list.appendChild(playBtn);
       }
@@ -1566,7 +1567,8 @@ function humanDiscardIfNeeded(player) {
         list.innerHTML = '';
         player.hand.forEach(c => {
           const btn = document.createElement('div');
-          btn.className = 'choice-btn' + (chosen.has(c.id) ? ' selected' : '');
+          btn.className = 'choice-btn' + (chosen.has(c.id) ? ' selected' : '') + (c.type === 'property' ? ' district-tinted' : '');
+          if (c.type === 'property') btn.style.cssText = districtTintStyle(c.district);
           btn.textContent = cardLabel(c);
           btn.onclick = () => { chosen.has(c.id) ? chosen.delete(c.id) : chosen.add(c.id); render2(); };
           list.appendChild(btn);
