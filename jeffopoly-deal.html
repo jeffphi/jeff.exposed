@@ -263,7 +263,7 @@ const ACTION_DEFS = {
   quick_sale:    { name: 'Draw Two Cards',   value: 1, count: 2,  blurb: 'Draw 2 extra cards immediately.' },
   toll_notice:   { name: 'Rent',             value: 2, count: 0,  blurb: "Charge every opponent toll for one of this card's districts." },
   collection_day:{ name: 'Sunshine Tax',     value: 2, count: 3,  blurb: 'Every opponent pays you $2M, no district needed.' },
-  double_toll:   { name: 'Double Rent',      value: 3, count: 2,  blurb: 'Doubles what the next Rent or Sunshine Tax collects this turn.' },
+  double_toll:   { name: 'Double Rent',      value: 3, count: 2,  blurb: "Attach when playing a Rent or Sunshine Tax card to double what it collects — doesn't work played on its own." },
   audit:         { name: 'Hefty Fine',       value: 3, count: 3,  blurb: 'One opponent pays you $5M.' },
   eviction:      { name: 'Steal',            value: 3, count: 4,  blurb: "Take one building from an opponent's board." },
   rezone:        { name: 'Swap',             value: 4, count: 3,  blurb: 'Swap one of your buildings for one of theirs.' },
@@ -291,7 +291,7 @@ function buildDeck() {
     }
   }
   for (let i = 0; i < 2; i++) {
-    cards.push({ id: nextId(), type: 'wild', districts: DISTRICTS.map(d => d.id), value: 5, name: 'Really Wild!' });
+    cards.push({ id: nextId(), type: 'wild', districts: DISTRICTS.map(d => d.id), value: 0, name: 'Really Wild!' });
   }
   for (const pair of WILD_PAIRS) {
     for (let i = 0; i < 2; i++) {
@@ -331,7 +331,7 @@ function createGame(playerConfigs) {
   const deck = shuffle(buildDeck());
   const players = playerConfigs.map((cfg, i) => makePlayer(i, cfg.name, !!cfg.isBot, cfg.difficulty));
   return {
-    players, deck, discard: [], turn: 0, phase: 'draw', playsLeft: 3, log: [], winner: null, tollMultiplier: 1,
+    players, deck, discard: [], turn: 0, phase: 'draw', playsLeft: 3, log: [], winner: null,
   };
 }
 
@@ -365,7 +365,6 @@ function startTurn(state) {
   p.hand.push(...drawn);
   state.phase = 'play';
   state.playsLeft = 3;
-  state.tollMultiplier = 1;
   log(state, `${p.name} ${sv(p, 'draw', 'draws')} ${drawn.length} card(s).`);
 }
 
@@ -442,10 +441,23 @@ function payableCards(player) {
   for (const d of DISTRICTS) {
     for (const c of (player.board[d.id] || [])) cards.push({ card: c, source: 'board', district: d.id });
   }
-  return cards;
+  return cards.filter(x => x.card.value > 0);
 }
 
 function maxPayable(player) { return payableCards(player).reduce((sum, x) => sum + x.card.value, 0); }
+
+function breakIncompleteImprovements(state, player, districtId) {
+  if (boardSetComplete(player, districtId)) return;
+  const imp = player.improvements[districtId];
+  if (!imp) return;
+  for (const kind of ['annex', 'tower']) {
+    if (imp[kind]) {
+      log(state, `${poss(player)} ${imp[kind].name} on ${districtById(districtId).name} falls away — the set broke.`);
+      state.discard.push(imp[kind]);
+    }
+  }
+  delete player.improvements[districtId];
+}
 
 function applyPayment(state, payer, payee, selections) {
   const touchedDistricts = new Set();
@@ -462,18 +474,7 @@ function applyPayment(state, payer, payee, selections) {
       touchedDistricts.add(sel.district);
     }
   }
-  for (const districtId of touchedDistricts) {
-    if (boardSetComplete(payer, districtId)) continue;
-    const imp = payer.improvements[districtId];
-    if (!imp) continue;
-    for (const kind of ['annex', 'tower']) {
-      if (imp[kind]) {
-        log(state, `${poss(payer)} ${imp[kind].name} on ${districtById(districtId).name} falls away — the set broke.`);
-        state.discard.push(imp[kind]);
-      }
-    }
-    delete payer.improvements[districtId];
-  }
+  for (const districtId of touchedDistricts) breakIncompleteImprovements(state, payer, districtId);
 }
 
 function autoSelectPayment(player, amount) {
@@ -509,13 +510,10 @@ function transferProperty(state, from, to, districtId, cardId) {
   return true;
 }
 
-function canSeizeDistrict(player, districtId) { return (player.board[districtId] || []).length === 0; }
-
 function seizeSet(state, from, to, districtId) {
-  if (!canSeizeDistrict(to, districtId)) return false;
   const arr = from.board[districtId] || [];
   if (arr.length < districtById(districtId).size) return false;
-  to.board[districtId] = arr;
+  to.board[districtId] = (to.board[districtId] || []).concat(arr);
   from.board[districtId] = [];
   if (from.improvements[districtId]) {
     to.improvements[districtId] = from.improvements[districtId];
@@ -592,14 +590,14 @@ function evalToll(state, actor, card) {
     const count = (actor.board[districtId] || []).length;
     if (count === 0) continue;
     const toll = tollForDistrict(actor, districtId);
-    const total = toll * opponents(state, actor).length * state.tollMultiplier;
+    const total = toll * opponents(state, actor).length;
     if (total > bestTotal) { bestTotal = total; best = districtId; }
   }
   return best ? { districtId: best, value: bestTotal } : null;
 }
 
 function evalCollectionDay(state, actor) {
-  return 2 * opponents(state, actor).length * state.tollMultiplier;
+  return 2 * opponents(state, actor).length;
 }
 
 function evalAudit(state, actor, difficulty) {
@@ -663,7 +661,6 @@ function evalSeize(state, actor, difficulty) {
   for (const opp of opps) {
     for (const d of DISTRICTS) {
       if (!boardSetComplete(opp, d.id)) continue;
-      if (!canSeizeDistrict(actor, d.id)) continue;
       let score = d.toll[d.size - 1] * 10;
       score += threatLevel(opp) * (difficulty === 'hard' ? 1 : 0.3);
       if (score > bestScore) { bestScore = score; best = { targetId: opp.id, districtId: d.id, score }; }
@@ -714,7 +711,14 @@ function choosePayment(player, amount) {
   return selections;
 }
 
-function chooseMove(state, player) {
+function pickDoubleRentCards(player, difficulty, maxExtraPlays) {
+  if (difficulty === 'easy') return [];
+  const avail = player.hand.filter(c => c.type === 'action' && c.action === 'double_toll');
+  const n = Math.max(0, Math.min(avail.length, maxExtraPlays));
+  return avail.slice(0, n).map(c => c.id);
+}
+
+function chooseMove(state, player, playsRemaining = 3) {
   const difficulty = player.difficulty || 'medium';
   const hand = player.hand;
   if (hand.length === 0) return { kind: 'pass' };
@@ -740,8 +744,6 @@ function chooseMove(state, player) {
       const districtId = bestDistrictForWild(player, card);
       if (districtId) {
         candidates.push({ score: (difficulty === 'easy' && Math.random() < 0.15) ? 1 : 25, move: { kind: 'place', cardId: card.id, districtId } });
-      } else {
-        candidates.push({ score: 1, move: { kind: 'bank', cardId: card.id } });
       }
       continue;
     }
@@ -752,20 +754,18 @@ function chooseMove(state, player) {
         candidates.push({ score: 6 - handPenalty, move: { kind: 'action', cardId: card.id, action: 'quick_sale', params: {} } });
       } else if (card.action === 'toll_notice') {
         const r = evalToll(state, player, card);
-        if (r && r.value > 0) candidates.push({ score: Math.max(bankScore + 0.1, r.value * 1.2), move: { kind: 'action', cardId: card.id, action: 'toll_notice', params: { districtId: r.districtId } } });
-        else candidates.push({ score: bankScore, move: { kind: 'bank', cardId: card.id } });
+        if (r && r.value > 0) {
+          const doubleIds = pickDoubleRentCards(player, difficulty, playsRemaining - 1);
+          const total = r.value * Math.pow(2, doubleIds.length);
+          candidates.push({ score: Math.max(bankScore + 0.1, total * 1.2), move: { kind: 'action', cardId: card.id, action: 'toll_notice', params: { districtId: r.districtId, doubleCardIds: doubleIds } } });
+        } else candidates.push({ score: bankScore, move: { kind: 'bank', cardId: card.id } });
       } else if (card.action === 'collection_day') {
         const v = evalCollectionDay(state, player);
-        candidates.push({ score: Math.max(bankScore + 0.1, v * 1.1), move: { kind: 'action', cardId: card.id, action: 'collection_day', params: {} } });
+        const doubleIds = pickDoubleRentCards(player, difficulty, playsRemaining - 1);
+        const total = v * Math.pow(2, doubleIds.length);
+        candidates.push({ score: Math.max(bankScore + 0.1, total * 1.1), move: { kind: 'action', cardId: card.id, action: 'collection_day', params: { doubleCardIds: doubleIds } } });
       } else if (card.action === 'double_toll') {
-        let potential = 0;
-        hand.filter(c => c.action === 'toll_notice').forEach(tc => { const r = evalToll(state, player, tc); if (r) potential = Math.max(potential, r.value); });
-        if (hand.some(c => c.action === 'collection_day')) potential = Math.max(potential, evalCollectionDay(state, player));
-        if (potential > 0 && state.tollMultiplier === 1) {
-          candidates.push({ score: potential, move: { kind: 'action', cardId: card.id, action: 'double_toll', params: {} } });
-        } else {
-          candidates.push({ score: bankScore, move: { kind: 'bank', cardId: card.id } });
-        }
+        candidates.push({ score: bankScore, move: { kind: 'bank', cardId: card.id } });
       } else if (card.action === 'improve_annex' || card.action === 'improve_tower') {
         const kind = card.action === 'improve_annex' ? 'annex' : 'tower';
         const eligible = DISTRICTS.filter(d => canImprove(player, d.id, kind));
@@ -901,10 +901,14 @@ function districtSlotEl(player, districtId, opts = {}) {
     bar.style.background = d.color;
     bar.title = c.name;
     bar.textContent = c.name;
-    if (opts.interactive && c.type === 'wild' && player.hand.some(h => h.type === 'property' && h.district === districtId)) {
-      bar.classList.add('swappable');
-      bar.title = `${c.name} — click to swap in the real property and free this Wild`;
-      bar.onclick = () => opts.onWildSwap(districtId, c.id);
+    if (opts.interactive && c.type === 'wild') {
+      const hasMatch = player.hand.some(h => h.type === 'property' && h.district === districtId);
+      const hasOpenMove = c.districts.some(id => id !== districtId && (player.board[id] || []).length < districtById(id).size);
+      if (hasMatch || hasOpenMove) {
+        bar.classList.add('swappable');
+        bar.title = `${c.name} — click to move or swap it, free anytime on your turn`;
+        bar.onclick = () => opts.onWildClick(districtId, c.id);
+      }
     }
     barsDiv.appendChild(bar);
   });
@@ -963,11 +967,11 @@ function renderCenter() {
   const human = state.players.find(p => !p.isBot);
   const current = state.players[state.turn];
   document.getElementById('turnIndicator').textContent = state.phase === 'over' ? 'Game over' : `${current.isBot ? current.name + "'s" : 'Your'} turn`;
-  document.getElementById('pileInfo').textContent = `Draw pile: ${state.deck.length} · Discard: ${state.discard.length}` + (state.tollMultiplier > 1 ? ' · Double Rent active!' : '');
+  document.getElementById('pileInfo').textContent = `Draw pile: ${state.deck.length} · Discard: ${state.discard.length}`;
   document.getElementById('playsLeft').textContent = current === human && state.phase === 'play' ? `Plays left: ${state.playsLeft}` : '';
 }
 
-function swapWildForProperty(districtId, wildCardId) {
+function doSwapWildForProperty(districtId, wildCardId) {
   const human = state.players.find(p => !p.isBot);
   const arr = human.board[districtId];
   if (!arr) return;
@@ -982,12 +986,58 @@ function swapWildForProperty(districtId, wildCardId) {
   render();
 }
 
+function doMoveWild(fromDistrictId, toDistrictId, wildCardId) {
+  const human = state.players.find(p => !p.isBot);
+  const arr = human.board[fromDistrictId];
+  if (!arr) return;
+  const idx = arr.findIndex(c => c.id === wildCardId);
+  if (idx === -1) return;
+  const [wildCard] = arr.splice(idx, 1);
+  if (!human.board[toDistrictId]) human.board[toDistrictId] = [];
+  human.board[toDistrictId].push(wildCard);
+  breakIncompleteImprovements(state, human, fromDistrictId);
+  log(state, `${human.name} moves ${wildCard.name} from ${districtById(fromDistrictId).name} to ${districtById(toDistrictId).name}.`);
+  checkWin(state);
+  render();
+}
+
+async function rearrangeWild(districtId, wildCardId) {
+  const human = state.players.find(p => !p.isBot);
+  const card = (human.board[districtId] || []).find(c => c.id === wildCardId);
+  if (!card) return;
+  const otherDistricts = card.districts.filter(id => id !== districtId && (human.board[id] || []).length < districtById(id).size);
+  const handMatch = human.hand.find(c => c.type === 'property' && c.district === districtId);
+
+  const options = [];
+  if (handMatch) options.push({ label: `Swap in ${handMatch.name} (frees this Wild to your hand)`, run: () => doSwapWildForProperty(districtId, wildCardId) });
+  otherDistricts.forEach(id => options.push({ label: `Move to ${districtById(id).name}`, run: () => doMoveWild(districtId, id, wildCardId) }));
+  if (options.length === 0) return;
+  if (options.length === 1) { options[0].run(); return; }
+
+  const choice = await askModal((modal, close) => {
+    modal.innerHTML = `<h3>Rearrange ${card.name}</h3><p>This Wild can be freely moved or swapped — it's always free, anytime on your turn.</p>`;
+    const list = document.createElement('div'); list.className = 'choice-list';
+    options.forEach((opt, i) => {
+      const btn = document.createElement('div'); btn.className = 'choice-btn';
+      btn.textContent = opt.label;
+      btn.onclick = () => close(i);
+      list.appendChild(btn);
+    });
+    addCancelButton(list, close);
+    modal.appendChild(list);
+  });
+  if (choice == null) return;
+  options[choice].run();
+}
+
 function renderYou() {
   const human = state.players.find(p => !p.isBot);
   const board = document.getElementById('yourBoard');
   board.innerHTML = '';
   const canRearrange = state.players[state.turn] === human && state.phase === 'play';
-  DISTRICTS.forEach(d => board.appendChild(districtSlotEl(human, d.id, canRearrange ? { interactive: true, onWildSwap: swapWildForProperty } : {})));
+  const owned = DISTRICTS.filter(d => (human.board[d.id] || []).length > 0);
+  if (owned.length === 0) board.innerHTML = '<span class="hint">no buildings yet</span>';
+  owned.forEach(d => board.appendChild(districtSlotEl(human, d.id, canRearrange ? { interactive: true, onWildClick: rearrangeWild } : {})));
 
   const bank = document.getElementById('yourBank');
   bank.innerHTML = '';
@@ -1161,11 +1211,6 @@ async function resolveAction(actor, action, params) {
     addImprovement(state, actor, params.districtId, action === 'improve_annex' ? 'annex' : 'tower', params.card);
     return;
   }
-  if (action === 'double_toll') {
-    state.tollMultiplier = 2;
-    log(state, `${actor.name} ${sv(actor, 'play', 'plays')} Double Rent — the next Rent or Sunshine Tax this turn pays double.`);
-    return;
-  }
   if (action === 'quick_sale') {
     const drawn = drawFromDeck(state, 2);
     actor.hand.push(...drawn);
@@ -1177,11 +1222,12 @@ async function resolveAction(actor, action, params) {
   if (action === 'toll_notice' || action === 'collection_day') targets = opponents(state, actor);
   else if (action === 'audit' || action === 'eviction' || action === 'rezone' || action === 'permit_seize') targets = [state.players[params.targetId]];
 
+  const multiplier = Math.pow(2, (params.doubleCardIds || []).length);
   let amount;
   if (action === 'audit') amount = 5;
-  else if (action === 'toll_notice') amount = tollForDistrict(actor, params.districtId) * state.tollMultiplier;
-  else if (action === 'collection_day') amount = 2 * state.tollMultiplier;
-  if (action === 'toll_notice' || action === 'collection_day') state.tollMultiplier = 1;
+  else if (action === 'toll_notice') amount = tollForDistrict(actor, params.districtId) * multiplier;
+  else if (action === 'collection_day') amount = 2 * multiplier;
+  if (multiplier > 1) log(state, `${poss(actor)} Double Rent makes it $${amount}M.`);
 
   const extra = { amount, districtId: params.districtId };
   const survivors = targets.length ? await runFreezeWindow(actor, targets, action, extra) : [];
@@ -1226,12 +1272,14 @@ async function handleHumanCard(cardId) {
   if (card.type === 'wild') {
     const openDistricts = card.districts.filter(id => (human.board[id] || []).length < districtById(id).size);
     if (openDistricts.length === 0) {
-      removeFromHand(human, cardId); bankCard(human, card);
-      log(state, `${human.name} bank ${card.name} (no open district).`);
-      state.playsLeft--; return;
+      await askModal((modal, close) => {
+        modal.innerHTML = `<h3>No open district</h3><p>Every district ${card.name} could join is already full. Property cards can't be banked for cash — hold it until a spot opens, or it may get discarded if your hand runs over 7.</p><div class="modal-actions"><button class="primary" id="ok">OK</button></div>`;
+        modal.querySelector('#ok').onclick = () => close();
+      });
+      return;
     }
     const choice = await askModal((modal, close) => {
-      modal.innerHTML = `<h3>Place ${card.name}</h3><p>Choose a district, or bank it for cash instead.</p>`;
+      modal.innerHTML = `<h3>Place ${card.name}</h3><p>Choose a district to build it in.</p>`;
       const list = document.createElement('div'); list.className = 'choice-list';
       openDistricts.forEach(id => {
         const d = districtById(id);
@@ -1240,15 +1288,13 @@ async function handleHumanCard(cardId) {
         btn.onclick = () => close({ kind: 'place', districtId: id });
         list.appendChild(btn);
       });
-      const bankBtn = document.createElement('div'); bankBtn.className = 'choice-btn';
-      bankBtn.textContent = `Bank for $${card.value}M instead`;
-      bankBtn.onclick = () => close({ kind: 'bank' });
-      list.appendChild(bankBtn);
+      addCancelButton(list, close);
       modal.appendChild(list);
     });
+    if (!choice) return;
     removeFromHand(human, cardId);
-    if (choice.kind === 'place') { placeProperty(state, human, card, choice.districtId); checkWin(state); }
-    else { bankCard(human, card); log(state, `${human.name} bank ${card.name}.`); }
+    placeProperty(state, human, card, choice.districtId);
+    checkWin(state);
     state.playsLeft--; return;
   }
 
@@ -1256,16 +1302,19 @@ async function handleHumanCard(cardId) {
     const choice = await askModal((modal, close) => {
       modal.innerHTML = `<h3>${card.name}</h3><p>${ACTION_DEFS[card.action].blurb}</p>`;
       const list = document.createElement('div'); list.className = 'choice-list';
-      const playBtn = document.createElement('div'); playBtn.className = 'choice-btn';
-      playBtn.textContent = 'Play for effect';
-      playBtn.onclick = () => close('play');
+      if (card.action !== 'double_toll') {
+        const playBtn = document.createElement('div'); playBtn.className = 'choice-btn';
+        playBtn.textContent = 'Play for effect';
+        playBtn.onclick = () => close('play');
+        list.appendChild(playBtn);
+      }
       const bankBtn = document.createElement('div'); bankBtn.className = 'choice-btn';
       bankBtn.textContent = `Bank for $${card.value}M instead`;
       bankBtn.onclick = () => close('bank');
       const cancelBtn = document.createElement('div'); cancelBtn.className = 'choice-btn';
       cancelBtn.textContent = 'Cancel (do nothing)';
       cancelBtn.onclick = () => close('cancel');
-      list.appendChild(playBtn); list.appendChild(bankBtn); list.appendChild(cancelBtn);
+      list.appendChild(bankBtn); list.appendChild(cancelBtn);
       modal.appendChild(list);
     });
     if (choice === 'cancel') return;
@@ -1282,6 +1331,10 @@ async function handleHumanCard(cardId) {
     if (!isImprovement) state.discard.push(card);
     state.playsLeft--;
     log(state, `${human.name} play ${card.name}.`);
+    for (const id of (params.doubleCardIds || [])) {
+      const dc = removeFromHand(human, id);
+      if (dc) { state.discard.push(dc); log(state, `${human.name} adds ${dc.name}, doubling the total.`); state.playsLeft--; }
+    }
     await resolveAction(human, card.action, params);
     checkWin(state);
   }
@@ -1300,9 +1353,28 @@ function addCancelButton(list, close) {
   list.appendChild(cancelBtn);
 }
 
+async function promptDoubleRent(human) {
+  const avail = human.hand.filter(c => c.type === 'action' && c.action === 'double_toll');
+  const maxUsable = Math.min(avail.length, state.playsLeft - 1);
+  if (maxUsable <= 0) return [];
+  const choice = await askModal((modal, close) => {
+    modal.innerHTML = `<h3>Add Double Rent?</h3><p>Each one doubles the total and costs one extra play. Plays left after this card: ${state.playsLeft - 1}.</p>`;
+    const list = document.createElement('div'); list.className = 'choice-list';
+    for (let n = 0; n <= maxUsable; n++) {
+      const btn = document.createElement('div'); btn.className = 'choice-btn';
+      btn.textContent = n === 0 ? 'None' : `Add ${n} (×${Math.pow(2, n)} total, uses ${n} extra play${n > 1 ? 's' : ''})`;
+      btn.onclick = () => close(n);
+      list.appendChild(btn);
+    }
+    modal.appendChild(list);
+  });
+  return avail.slice(0, choice || 0).map(c => c.id);
+}
+
 async function buildActionParams(human, card) {
   const action = card.action;
-  if (action === 'quick_sale' || action === 'collection_day' || action === 'double_toll') return {};
+  if (action === 'quick_sale' || action === 'double_toll') return {};
+  if (action === 'collection_day') return { doubleCardIds: await promptDoubleRent(human) };
 
   if (action === 'improve_annex' || action === 'improve_tower') {
     const kind = action === 'improve_annex' ? 'annex' : 'tower';
@@ -1343,6 +1415,10 @@ async function buildActionParams(human, card) {
       });
       addCancelButton(list, close);
       modal.appendChild(list);
+    }).then(async (result) => {
+      if (!result) return null;
+      result.doubleCardIds = await promptDoubleRent(human);
+      return result;
     });
   }
 
@@ -1413,7 +1489,7 @@ async function buildActionParams(human, card) {
 
   if (action === 'permit_seize') {
     const allTargets = [];
-    opps.forEach(o => DISTRICTS.forEach(d => { if (boardSetComplete(o, d.id) && canSeizeDistrict(human, d.id)) allTargets.push({ opp: o, districtId: d.id }); }));
+    opps.forEach(o => DISTRICTS.forEach(d => { if (boardSetComplete(o, d.id)) allTargets.push({ opp: o, districtId: d.id }); }));
     if (allTargets.length === 0) {
       await askModal((modal, close) => { modal.innerHTML = `<h3>No targets</h3><p>No opponent has a completed district you can legally seize.</p><div class="modal-actions"><button class="primary" id="ok">OK</button></div>`; modal.querySelector('#ok').onclick = () => close(); });
       return null;
@@ -1437,9 +1513,10 @@ async function botTurn(player) {
   let plays = 0;
   while (plays < 3) {
     autoSwapWilds(state, player);
-    const move = chooseMove(state, player);
+    const move = chooseMove(state, player, 3 - plays);
     if (move.kind === 'pass') break;
     await new Promise(r => setTimeout(r, 450));
+    let increment = 1;
     if (move.kind === 'bank') {
       const card = removeFromHand(player, move.cardId); bankCard(player, card);
       log(state, `${player.name} banks ${card.name}.`);
@@ -1452,11 +1529,16 @@ async function botTurn(player) {
       const isImprovement = move.action === 'improve_annex' || move.action === 'improve_tower';
       if (!isImprovement) state.discard.push(card);
       log(state, `${player.name} plays ${card.name}.`);
+      const doubleIds = (move.params && move.params.doubleCardIds) || [];
+      for (const id of doubleIds) {
+        const dc = removeFromHand(player, id);
+        if (dc) { state.discard.push(dc); log(state, `${player.name} adds ${dc.name}, doubling the total.`); increment++; }
+      }
       render();
       await resolveAction(player, move.action, isImprovement ? { ...move.params, card } : move.params);
       if (checkWin(state)) return;
     }
-    plays++;
+    plays += increment;
     render();
   }
 }
