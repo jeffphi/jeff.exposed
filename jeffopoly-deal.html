@@ -828,8 +828,8 @@ function askModal(renderFn) {
 }
 
 function cardLabel(card) {
-  if (card.type === 'cash') return `Cash ($${card.value}M)`;
-  if (card.type === 'property') return `${card.name} (${districtById(card.district).name})`;
+  if (card.type === 'cash') return 'Cash';
+  if (card.type === 'property') return card.name;
   if (card.type === 'wild') return card.name;
   if (card.type === 'action') return `${card.name} — ${ACTION_DEFS[card.action].blurb}`;
   return card.name;
