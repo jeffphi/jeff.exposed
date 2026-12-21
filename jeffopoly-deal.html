@@ -1,0 +1,1577 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <title>Jeffopoly Deal</title>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="description" content="Jeffopoly Deal: a property-collecting card game, playable solo against bots." />
+  <meta property="og:title" content="Jeffopoly Deal" />
+  <meta property="og:description" content="A property-collecting card game, playable solo against bots." />
+  <link rel="icon" href="data:," />
+  <style>
+    :root {
+      --bg: #11161d;
+      --panel: #1a222c;
+      --panel-2: #212b37;
+      --line: #313e4d;
+      --text: #e8edf2;
+      --muted: #8a96a3;
+      --accent: #f4b740;
+      --good: #4CAF50;
+      --bad: #e74c3c;
+      --cornerlot: #8B5E3C; --dock: #58C4E0; --market: #F48FB1; --transit: #FFA552;
+      --plaza: #E74C3C; --garden: #D4C92E; --tower: #4CAF50; --harbor: #2E6DB4;
+      font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      background: radial-gradient(1200px 800px at 50% -10%, #1c2531, var(--bg));
+      color: var(--text);
+      min-height: 100vh;
+    }
+
+    a { color: var(--accent); }
+
+    header.top {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      padding: 10px 18px;
+      border-bottom: 1px solid var(--line);
+      background: rgba(0,0,0,0.2);
+    }
+    header.top h1 { font-size: 1.1rem; margin: 0; letter-spacing: 0.02em; }
+    header.top .back { font-size: 0.8rem; color: var(--muted); text-decoration: none; }
+    header.top .back:hover { color: var(--accent); }
+
+    #app { max-width: 1180px; margin: 0 auto; padding: 16px; }
+
+    /* ---- Setup screen ---- */
+    #setup { max-width: 640px; margin: 40px auto; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 28px; }
+    #setup h2 { margin-top: 0; }
+    #setup p { color: var(--muted); font-size: 0.92rem; line-height: 1.5; }
+    .bot-row { display: flex; align-items: center; gap: 10px; margin: 10px 0; padding: 8px 10px; background: var(--panel-2); border-radius: 8px; }
+    .bot-row label { flex: 1; }
+    .bot-row select { background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; }
+    .setup-actions { margin-top: 20px; display: flex; gap: 10px; align-items: center; }
+    button.primary {
+      background: var(--accent); color: #221a00; border: none; border-radius: 8px;
+      padding: 10px 18px; font-weight: 700; cursor: pointer; font-size: 0.95rem;
+    }
+    button.primary:hover { filter: brightness(1.08); }
+    button.secondary {
+      background: transparent; color: var(--text); border: 1px solid var(--line); border-radius: 8px;
+      padding: 9px 16px; cursor: pointer; font-size: 0.9rem;
+    }
+    button.secondary:hover { border-color: var(--accent); color: var(--accent); }
+    button:disabled { opacity: 0.4; cursor: not-allowed; }
+    #numPlayers { background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; }
+
+    /* ---- Game layout ---- */
+    #game { display: none; }
+    .opponents-row { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
+    .opp-card {
+      flex: 1; min-width: 220px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px;
+      position: relative;
+    }
+    .opp-card.active { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+    .opp-card h3 { margin: 0 0 4px 0; font-size: 0.95rem; display: flex; justify-content: space-between; }
+    .opp-board-grid { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+    .stat-line { font-size: 0.75rem; color: var(--muted); margin-top: 4px; display: flex; gap: 10px; }
+
+    .center-strip { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin: 14px 0; padding: 10px 14px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; }
+    .center-strip .turn-indicator { font-weight: 700; }
+    .center-strip .plays-left { color: var(--accent); font-weight: 700; }
+    .pile-info { font-size: 0.8rem; color: var(--muted); }
+
+    #log {
+      max-height: 110px; overflow-y: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
+      padding: 8px 12px; font-size: 0.78rem; color: var(--muted); margin-bottom: 12px; line-height: 1.5;
+    }
+    #log .entry:last-child { color: var(--text); }
+
+    .you-area { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px; }
+    .you-area h3 { margin: 0 0 8px 0; display: flex; justify-content: space-between; align-items: center; }
+
+    .board-grid { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+    .district-slot {
+      min-width: 136px; border-radius: 8px; padding: 6px 8px; border: 1px dashed var(--line);
+      background: var(--panel-2);
+    }
+    .district-slot .d-name { font-size: 0.72rem; font-weight: 700; margin-bottom: 4px; }
+    .district-slot .d-count { font-size: 0.68rem; color: var(--muted); }
+    .district-slot.complete { border-style: solid; border-color: var(--good); box-shadow: 0 0 8px -2px var(--good); }
+    .d-bars { display: flex; flex-direction: column; gap: 2px; margin: 4px 0; }
+    .d-bar {
+      height: 17px; border-radius: 3px; font-size: 0.62rem; font-weight: 700; color: #000a;
+      display: flex; align-items: center; padding: 0 5px; overflow: hidden; text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .d-bar.empty { background: transparent; border: 1px dashed var(--line); height: 13px; }
+    .d-bar.swappable { cursor: pointer; outline: 2px dashed #fff8; outline-offset: -2px; }
+    .d-bar.swappable:hover { outline-color: #fff; }
+
+    .bank-row, .hand-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: flex-end; min-height: 70px; }
+    .bank-row { margin-bottom: 10px; }
+
+    .card {
+      width: 78px; min-height: 100px; border-radius: 8px; padding: 6px; font-size: 0.68rem;
+      background: #2a3444; border: 1px solid var(--line); cursor: default; display: flex; flex-direction: column;
+      justify-content: space-between; position: relative; color: #fff;
+      box-shadow: 0 2px 4px rgba(0,0,0,0.3);
+    }
+    .card.clickable { cursor: pointer; transition: transform 0.08s; }
+    .card.clickable:hover { transform: translateY(-4px); border-color: var(--accent); }
+    .card .c-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 4px; }
+    .card .c-name { font-weight: 700; line-height: 1.2; flex: 1; min-width: 0; overflow-wrap: break-word; }
+    .card .c-sub { font-size: 0.62rem; opacity: 0.85; margin-top: 3px; overflow-wrap: break-word; }
+    .card .c-value { font-size: 0.7rem; font-weight: 800; color: var(--accent); white-space: nowrap; flex-shrink: 0; }
+    .card.wild .c-name, .card.wild .c-sub, .card.wild .c-value { text-shadow: 0 1px 2px rgba(0,0,0,0.6); }
+    .card.cash { background: linear-gradient(160deg, #2d4a33, #1d2e21); }
+    .card.action { background: linear-gradient(160deg, #4a2d4a, #2e1d2e); }
+    .card.back { background: repeating-linear-gradient(45deg, #2a3444, #2a3444 6px, #222b37 6px, #222b37 12px); }
+
+    .hand-row .card { width: 86px; min-height: 112px; }
+
+    /* ---- Modal ---- */
+    #overlay {
+      display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.6); z-index: 50;
+      align-items: center; justify-content: center;
+    }
+    #overlay.show { display: flex; }
+    #modal {
+      background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 20px;
+      max-width: 560px; width: 92%; max-height: 82vh; overflow-y: auto;
+    }
+    #modal h3 { margin-top: 0; }
+    #modal .choice-list { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
+    #modal .choice-btn {
+      background: var(--panel-2); border: 1px solid var(--line); color: var(--text); border-radius: 8px;
+      padding: 8px 12px; cursor: pointer; font-size: 0.85rem; text-align: left;
+    }
+    #modal .choice-btn:hover { border-color: var(--accent); }
+    #modal .choice-btn.selected { border-color: var(--accent); background: #3a3321; }
+    #modal .choice-btn.cancel { opacity: 0.75; border-style: dashed; }
+    #modal .choice-btn.district-tinted { border-left: 4px solid transparent; }
+    #modal .modal-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 16px; }
+    #modal .pay-total { font-size: 0.85rem; color: var(--muted); margin-top: 8px; }
+
+    #winOverlay {
+      display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.75); z-index: 60;
+      align-items: center; justify-content: center; text-align: center;
+    }
+    #winOverlay.show { display: flex; }
+    #winOverlay .box { background: var(--panel); border: 1px solid var(--accent); border-radius: 14px; padding: 36px 44px; }
+    #winOverlay h2 { color: var(--accent); margin-top: 0; }
+
+    .hint { font-size: 0.78rem; color: var(--muted); margin-top: 6px; }
+  </style>
+</head>
+
+<body>
+  <header class="top">
+    <h1>🏙️ Jeffopoly Deal</h1>
+    <a class="back" href="/">&larr; jeff.exposed</a>
+  </header>
+
+  <div id="app">
+    <div id="setup">
+      <h2>Jeffopoly Deal</h2>
+      <p>
+        An original property-collecting card game: build city districts, charge tolls, and use
+        permit cards to disrupt your opponents. First to complete three districts wins.
+        Play solo against bots of your choosing — no account, no multiplayer, just you vs. the bots.
+      </p>
+      <label for="numPlayers">Total players (including you): </label>
+      <select id="numPlayers"></select>
+      <div id="botRows"></div>
+      <div class="setup-actions">
+        <button class="primary" id="startBtn">Start Game</button>
+      </div>
+      <p class="hint">Tip: open the browser console and poke at <code>window.JDAI</code> / <code>window.JDState</code> to tinker with the bot logic live.</p>
+    </div>
+
+    <div id="game">
+      <div class="opponents-row" id="opponentsRow"></div>
+      <div class="center-strip">
+        <div class="turn-indicator" id="turnIndicator">—</div>
+        <div class="pile-info" id="pileInfo">—</div>
+        <div class="plays-left" id="playsLeft">—</div>
+      </div>
+      <div id="log"></div>
+      <div class="you-area">
+        <h3><span>Your board</span>
+          <button class="secondary" id="endTurnBtn">End Turn</button>
+        </h3>
+        <div class="board-grid" id="yourBoard"></div>
+        <div style="font-size:0.78rem;color:var(--muted);margin-bottom:4px;">Bank</div>
+        <div class="bank-row" id="yourBank"></div>
+        <div style="font-size:0.78rem;color:var(--muted);margin-bottom:4px;">Hand (click a card to play it)</div>
+        <div class="hand-row" id="yourHand"></div>
+      </div>
+    </div>
+  </div>
+
+  <div id="overlay"><div id="modal"></div></div>
+  <div id="winOverlay"><div class="box">
+    <h2 id="winTitle">Game Over</h2>
+    <p id="winBody"></p>
+    <button class="primary" id="playAgainBtn">Play Again</button>
+  </div></div>
+
+<script>
+'use strict';
+/* =========================================================================
+   ENGINE — card data, deck, and core state mutations.
+   ========================================================================= */
+
+const DISTRICTS = [
+  { id: 'cornerlot', name: 'Milpas Street',     color: '#8B5E3C', size: 2, toll: [1, 2] },
+  { id: 'dock',    name: 'Haley Street',        color: '#58C4E0', size: 3, toll: [1, 2, 3] },
+  { id: 'market',  name: 'Anacapa Street',      color: '#F48FB1', size: 3, toll: [1, 2, 4] },
+  { id: 'transit', name: 'De la Vina Street',   color: '#FFA552', size: 3, toll: [1, 3, 5] },
+  { id: 'plaza',   name: 'De la Guerra Plaza',  color: '#E74C3C', size: 3, toll: [2, 3, 6] },
+  { id: 'garden',  name: 'Mission Rose Garden', color: '#D4C92E', size: 3, toll: [2, 4, 6] },
+  { id: 'tower',   name: 'The Riviera',         color: '#4CAF50', size: 3, toll: [2, 4, 7] },
+  { id: 'harbor',  name: 'Montecito',           color: '#2E6DB4', size: 2, toll: [3, 8] },
+  { id: 'rail',    name: 'Coastal Rail Line',   color: '#9B59B6', size: 4, toll: [1, 2, 4, 6] },
+  { id: 'power',   name: 'Mission Creek Utilities', color: '#1ABC9C', size: 2, toll: [1, 3] },
+];
+
+const DISTRICT_BUILDINGS = {
+  cornerlot: ['Taco Cart', 'Corner Store'],
+  dock: ['Thrift Shop', 'Diner', 'Print Shop'],
+  market: ['Bookstore', 'Sidewalk Cafe', 'Boutique'],
+  transit: ['Apartment Flats', 'Corner Bakery', 'Hardware Store'],
+  plaza: ['Courthouse Steps', 'Plaza Fountain', 'Clock Tower'],
+  garden: ['Rose Garden', 'Mission Courtyard', 'Botanic Walk'],
+  tower: ['Hillside Villa', 'View Terrace', 'Riviera Steps'],
+  harbor: ['Oceanfront Estate', 'Private Garden'],
+  rail: ['Santa Barbara Depot', 'Goleta Depot', 'Carpinteria Depot', 'Summerland Depot'],
+  power: ['Desalination Plant', 'Power Station'],
+};
+
+const WILD_PAIRS = [
+  ['cornerlot', 'dock'], ['market', 'transit'], ['plaza', 'garden'], ['tower', 'harbor'], ['rail', 'power'],
+];
+
+const ACTION_DEFS = {
+  quick_sale:    { name: 'Draw Two Cards',   value: 1, count: 2,  blurb: 'Draw 2 extra cards immediately.' },
+  toll_notice:   { name: 'Rent',             value: 2, count: 0,  blurb: "Charge every opponent toll for one of this card's districts." },
+  collection_day:{ name: 'Sunshine Tax',     value: 2, count: 3,  blurb: 'Every opponent pays you $2M, no district needed.' },
+  double_toll:   { name: 'Double Rent',      value: 3, count: 2,  blurb: 'Doubles what the next Rent or Sunshine Tax collects this turn.' },
+  audit:         { name: 'Hefty Fine',       value: 3, count: 3,  blurb: 'One opponent pays you $5M.' },
+  eviction:      { name: 'Steal',            value: 3, count: 4,  blurb: "Take one building from an opponent's board." },
+  rezone:        { name: 'Swap',             value: 4, count: 3,  blurb: 'Swap one of your buildings for one of theirs.' },
+  improve_annex: { name: 'Casita',           value: 3, count: 3,  blurb: 'Attach to one of your completed districts: +$3M toll, forever.' },
+  improve_tower: { name: 'Inn',              value: 4, count: 2,  blurb: 'Attach to a district that already has a Casita: +$4M more toll.' },
+  permit_seize:  { name: 'Hostile Takeover', value: 5, count: 2,  blurb: "Seize an opponent's completed district." },
+  freeze:        { name: 'Yeah, no.',        value: 4, count: 3,  blurb: 'Cancel an action card played against you. Play anytime.' },
+};
+
+function districtById(id) { return DISTRICTS.find(d => d.id === id); }
+
+let _cardSeq = 1;
+function nextId() { return 'c' + (_cardSeq++); }
+
+function buildDeck() {
+  const cards = [];
+  const cashCounts = { 1: 6, 2: 5, 3: 3, 4: 3, 5: 2, 10: 1 };
+  for (const [val, count] of Object.entries(cashCounts)) {
+    for (let i = 0; i < count; i++) cards.push({ id: nextId(), type: 'cash', value: Number(val), name: `$${val}M` });
+  }
+  for (const d of DISTRICTS) {
+    const names = DISTRICT_BUILDINGS[d.id];
+    for (let i = 0; i < d.size; i++) {
+      cards.push({ id: nextId(), type: 'property', district: d.id, value: d.toll[0], name: names[i] });
+    }
+  }
+  for (let i = 0; i < 2; i++) {
+    cards.push({ id: nextId(), type: 'wild', districts: DISTRICTS.map(d => d.id), value: 5, name: 'Really Wild!' });
+  }
+  for (const pair of WILD_PAIRS) {
+    for (let i = 0; i < 2; i++) {
+      cards.push({ id: nextId(), type: 'wild', districts: pair.slice(), value: 2, name: 'Wild' });
+    }
+  }
+  // Rent cards: each is tied to a specific pair of districts (mirroring the
+  // Dual Permit pairs above), plus a few universal ones good for any district you own.
+  for (const pair of WILD_PAIRS) {
+    for (let i = 0; i < 2; i++) {
+      cards.push({ id: nextId(), type: 'action', action: 'toll_notice', districts: pair.slice(), value: 2, name: 'Rent' });
+    }
+  }
+  for (let i = 0; i < 3; i++) {
+    cards.push({ id: nextId(), type: 'action', action: 'toll_notice', districts: DISTRICTS.map(d => d.id), value: 3, name: 'Universal Rent' });
+  }
+  for (const [key, def] of Object.entries(ACTION_DEFS)) {
+    for (let i = 0; i < def.count; i++) cards.push({ id: nextId(), type: 'action', action: key, value: def.value, name: def.name });
+  }
+  return cards;
+}
+
+function shuffle(arr) {
+  const a = arr.slice();
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+
+function makePlayer(id, name, isBot, difficulty) {
+  return { id, name, isBot, difficulty: difficulty || 'medium', hand: [], bank: [], board: {}, improvements: {} };
+}
+
+function createGame(playerConfigs) {
+  const deck = shuffle(buildDeck());
+  const players = playerConfigs.map((cfg, i) => makePlayer(i, cfg.name, !!cfg.isBot, cfg.difficulty));
+  return {
+    players, deck, discard: [], turn: 0, phase: 'draw', playsLeft: 3, log: [], winner: null, tollMultiplier: 1,
+  };
+}
+
+function log(state, msg) { state.log.push(msg); }
+
+// Grammar helpers: the human player's display name is "You", which needs
+// second-person verb forms and "Your" instead of third-person "'s".
+function sv(player, base, thirdPerson) { return player.isBot ? thirdPerson : base; }
+function poss(player) { return player.isBot ? `${player.name}'s` : 'Your'; }
+
+function drawFromDeck(state, n) {
+  const drawn = [];
+  for (let i = 0; i < n; i++) {
+    if (state.deck.length === 0) {
+      if (state.discard.length === 0) break;
+      state.deck = shuffle(state.discard);
+      state.discard = [];
+      log(state, 'The discard pile is reshuffled into the draw pile.');
+    }
+    drawn.push(state.deck.pop());
+  }
+  return drawn;
+}
+
+function dealInitial(state) { for (const p of state.players) p.hand.push(...drawFromDeck(state, 5)); }
+
+function startTurn(state) {
+  const p = state.players[state.turn];
+  const n = p.hand.length === 0 ? 5 : 2;
+  const drawn = drawFromDeck(state, n);
+  p.hand.push(...drawn);
+  state.phase = 'play';
+  state.playsLeft = 3;
+  state.tollMultiplier = 1;
+  log(state, `${p.name} ${sv(p, 'draw', 'draws')} ${drawn.length} card(s).`);
+}
+
+function removeFromHand(player, cardId) {
+  const idx = player.hand.findIndex(c => c.id === cardId);
+  if (idx === -1) return null;
+  return player.hand.splice(idx, 1)[0];
+}
+
+function bankCard(player, card) { player.bank.push(card); }
+
+function boardSetComplete(player, districtId) {
+  const d = districtById(districtId);
+  return (player.board[districtId] || []).length >= d.size;
+}
+
+function countCompleteSets(player) { return DISTRICTS.filter(d => boardSetComplete(player, d.id)).length; }
+
+function placeProperty(state, player, card, districtId) {
+  if (!player.board[districtId]) player.board[districtId] = [];
+  player.board[districtId].push(card);
+  log(state, `${player.name} ${sv(player, 'build', 'builds')} ${card.name} in ${districtById(districtId).name}.`);
+}
+
+function tollForDistrict(player, districtId) {
+  const d = districtById(districtId);
+  const count = Math.min((player.board[districtId] || []).length, d.size);
+  if (count === 0) return 0;
+  let toll = d.toll[count - 1];
+  const imp = player.improvements[districtId];
+  if (imp) {
+    if (imp.annex) toll += 3;
+    if (imp.tower) toll += 4;
+  }
+  return toll;
+}
+
+function canImprove(player, districtId, kind) {
+  if (!boardSetComplete(player, districtId)) return false;
+  const imp = player.improvements[districtId] || {};
+  if (kind === 'annex') return !imp.annex;
+  if (kind === 'tower') return !!imp.annex && !imp.tower;
+  return false;
+}
+
+function addImprovement(state, player, districtId, kind, card) {
+  if (!player.improvements[districtId]) player.improvements[districtId] = {};
+  player.improvements[districtId][kind] = card;
+  log(state, `${player.name} ${sv(player, 'attach', 'attaches')} ${card.name} to ${districtById(districtId).name}.`);
+}
+
+function autoSwapWilds(state, player) {
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (const d of DISTRICTS) {
+      const arr = player.board[d.id] || [];
+      const wildIdx = arr.findIndex(c => c.type === 'wild');
+      if (wildIdx === -1) continue;
+      const propIdx = player.hand.findIndex(c => c.type === 'property' && c.district === d.id);
+      if (propIdx === -1) continue;
+      const [wildCard] = arr.splice(wildIdx, 1);
+      const [propCard] = player.hand.splice(propIdx, 1);
+      arr.push(propCard);
+      player.hand.push(wildCard);
+      log(state, `${player.name} ${sv(player, 'swap', 'swaps')} ${wildCard.name} for ${propCard.name} in ${d.name}, freeing the Wild.`);
+      changed = true;
+    }
+  }
+}
+
+function payableCards(player) {
+  const cards = player.bank.map(c => ({ card: c, source: 'bank' }));
+  for (const d of DISTRICTS) {
+    for (const c of (player.board[d.id] || [])) cards.push({ card: c, source: 'board', district: d.id });
+  }
+  return cards;
+}
+
+function maxPayable(player) { return payableCards(player).reduce((sum, x) => sum + x.card.value, 0); }
+
+function applyPayment(state, payer, payee, selections) {
+  const touchedDistricts = new Set();
+  for (const sel of selections) {
+    if (sel.source === 'bank') {
+      const idx = payer.bank.findIndex(c => c.id === sel.card.id);
+      if (idx !== -1) payer.bank.splice(idx, 1);
+      if (payee) bankCard(payee, sel.card);
+    } else {
+      const arr = payer.board[sel.district];
+      const idx = arr.findIndex(c => c.id === sel.card.id);
+      if (idx !== -1) arr.splice(idx, 1);
+      if (payee) placeProperty(state, payee, sel.card, sel.district);
+      touchedDistricts.add(sel.district);
+    }
+  }
+  for (const districtId of touchedDistricts) {
+    if (boardSetComplete(payer, districtId)) continue;
+    const imp = payer.improvements[districtId];
+    if (!imp) continue;
+    for (const kind of ['annex', 'tower']) {
+      if (imp[kind]) {
+        log(state, `${poss(payer)} ${imp[kind].name} on ${districtById(districtId).name} falls away — the set broke.`);
+        state.discard.push(imp[kind]);
+      }
+    }
+    delete payer.improvements[districtId];
+  }
+}
+
+function autoSelectPayment(player, amount) {
+  const pool = payableCards(player).sort((a, b) => a.card.value - b.card.value);
+  const selections = [];
+  let total = 0;
+  for (const item of pool) {
+    if (total >= amount) break;
+    selections.push(item);
+    total += item.card.value;
+  }
+  return selections;
+}
+
+function stealableProperties(player) {
+  const out = [];
+  for (const d of DISTRICTS) {
+    if (boardSetComplete(player, d.id)) continue;
+    for (const c of (player.board[d.id] || [])) out.push({ card: c, district: d.id });
+  }
+  return out;
+}
+
+function transferProperty(state, from, to, districtId, cardId) {
+  const arr = from.board[districtId];
+  if (!arr) return false;
+  const idx = arr.findIndex(c => c.id === cardId);
+  if (idx === -1) return false;
+  const [card] = arr.splice(idx, 1);
+  if (!to.board[districtId]) to.board[districtId] = [];
+  to.board[districtId].push(card);
+  log(state, `${card.name} moves from ${from.name} to ${to.name} (${districtById(districtId).name}).`);
+  return true;
+}
+
+function canSeizeDistrict(player, districtId) { return (player.board[districtId] || []).length === 0; }
+
+function seizeSet(state, from, to, districtId) {
+  if (!canSeizeDistrict(to, districtId)) return false;
+  const arr = from.board[districtId] || [];
+  if (arr.length < districtById(districtId).size) return false;
+  to.board[districtId] = arr;
+  from.board[districtId] = [];
+  if (from.improvements[districtId]) {
+    to.improvements[districtId] = from.improvements[districtId];
+    delete from.improvements[districtId];
+  }
+  log(state, `${to.name} ${sv(to, 'seize', 'seizes')} the complete ${districtById(districtId).name} set from ${from.name}!`);
+  return true;
+}
+
+function checkWin(state) {
+  for (const p of state.players) {
+    if (countCompleteSets(p) >= 3) {
+      state.winner = p.id;
+      state.phase = 'over';
+      log(state, `${p.name} ${sv(p, 'win', 'wins')} with 3 complete districts!`);
+      return true;
+    }
+  }
+  return false;
+}
+
+function endTurn(state) {
+  const p = state.players[state.turn];
+  if (p.hand.length > 7 && p.isBot) {
+    const toDiscard = p.hand.length - 7;
+    const sorted = p.hand.slice().sort((a, b) => a.value - b.value);
+    for (let i = 0; i < toDiscard; i++) {
+      removeFromHand(p, sorted[i].id);
+      state.discard.push(sorted[i]);
+    }
+    log(state, `${p.name} discards down to 7 cards.`);
+  }
+  state.turn = (state.turn + 1) % state.players.length;
+  state.phase = 'draw';
+}
+
+/* =========================================================================
+   AI — bot heuristics. Tweak these to change bot behavior.
+   ========================================================================= */
+
+function opponents(state, player) { return state.players.filter(p => p.id !== player.id); }
+
+function districtScore(player, districtId) {
+  const d = districtById(districtId);
+  const count = Math.min((player.board[districtId] || []).length, d.size);
+  if (count === 0) return 0;
+  if (count >= d.size) return 1000 + d.toll[d.size - 1] * 10;
+  return d.toll[count - 1] * 5 * (count / d.size);
+}
+
+function threatLevel(player) {
+  let t = countCompleteSets(player) * 60;
+  for (const d of DISTRICTS) t += districtScore(player, d.id) * 0.5;
+  return t;
+}
+
+function bestDistrictForWild(player, card) {
+  let best = null, bestGain = -Infinity;
+  for (const districtId of card.districts) {
+    const d = districtById(districtId);
+    const count = Math.min((player.board[districtId] || []).length, d.size);
+    if (count >= d.size) continue;
+    const before = districtScore(player, districtId);
+    const after = (count + 1 >= d.size) ? 1000 + d.toll[d.size - 1] * 10 : d.toll[count] * 5 * ((count + 1) / d.size);
+    const gain = after - before;
+    if (gain > bestGain) { bestGain = gain; best = districtId; }
+  }
+  return best;
+}
+
+function evalToll(state, actor, card) {
+  let best = null, bestTotal = -1;
+  for (const districtId of card.districts) {
+    const count = (actor.board[districtId] || []).length;
+    if (count === 0) continue;
+    const toll = tollForDistrict(actor, districtId);
+    const total = toll * opponents(state, actor).length * state.tollMultiplier;
+    if (total > bestTotal) { bestTotal = total; best = districtId; }
+  }
+  return best ? { districtId: best, value: bestTotal } : null;
+}
+
+function evalCollectionDay(state, actor) {
+  return 2 * opponents(state, actor).length * state.tollMultiplier;
+}
+
+function evalAudit(state, actor, difficulty) {
+  const opps = opponents(state, actor);
+  if (opps.length === 0) return null;
+  const target = difficulty === 'easy'
+    ? opps[Math.floor(Math.random() * opps.length)]
+    : opps.slice().sort((a, b) => maxPayable(b) - maxPayable(a))[0];
+  return { targetId: target.id, value: 5 };
+}
+
+function evalEviction(state, actor, difficulty) {
+  const opps = opponents(state, actor);
+  let best = null, bestScore = -Infinity;
+  for (const opp of opps) {
+    for (const item of stealableProperties(opp)) {
+      const d = districtById(item.district);
+      const actorCount = (actor.board[item.district] || []).length;
+      let score = item.card.value;
+      if (actorCount + 1 >= d.size) score += 50;
+      const oppCount = (opp.board[item.district] || []).length;
+      score += (oppCount / d.size) * 8;
+      if (difficulty === 'easy') score = item.card.value + Math.random() * 5;
+      if (score > bestScore) { bestScore = score; best = { targetId: opp.id, districtId: item.district, cardId: item.card.id, score }; }
+    }
+  }
+  return best;
+}
+
+function evalRezone(state, actor, difficulty) {
+  const myGivables = stealableProperties(actor);
+  if (myGivables.length === 0) return null;
+  const opps = opponents(state, actor);
+  let best = null, bestNet = -Infinity;
+  for (const opp of opps) {
+    for (const theirs of stealableProperties(opp)) {
+      const theirDistrict = districtById(theirs.district);
+      const actorCountInTheirDistrict = (actor.board[theirs.district] || []).length;
+      const gain = (actorCountInTheirDistrict + 1 >= theirDistrict.size)
+        ? 1000 + theirDistrict.toll[theirDistrict.size - 1] * 10 - districtScore(actor, theirs.district)
+        : theirDistrict.toll[actorCountInTheirDistrict] * 5 * ((actorCountInTheirDistrict + 1) / theirDistrict.size) - districtScore(actor, theirs.district);
+      for (const mine of myGivables) {
+        if (mine.card.id === theirs.card.id) continue;
+        const myDistrict = districtById(mine.district);
+        const oppCountInMyDistrict = (opp.board[mine.district] || []).length;
+        const loss = (oppCountInMyDistrict + 1 >= myDistrict.size)
+          ? 1000 + myDistrict.toll[myDistrict.size - 1] * 10 - districtScore(opp, mine.district)
+          : myDistrict.toll[oppCountInMyDistrict] * 5 * ((oppCountInMyDistrict + 1) / myDistrict.size) - districtScore(opp, mine.district);
+        const net = gain - loss * 0.5;
+        if (net > bestNet) { bestNet = net; best = { targetId: opp.id, give: mine, take: theirs, net }; }
+      }
+    }
+  }
+  if (difficulty === 'easy' && best && Math.random() < 0.5) return null;
+  return best;
+}
+
+function evalSeize(state, actor, difficulty) {
+  const opps = opponents(state, actor);
+  let best = null, bestScore = -Infinity;
+  for (const opp of opps) {
+    for (const d of DISTRICTS) {
+      if (!boardSetComplete(opp, d.id)) continue;
+      if (!canSeizeDistrict(actor, d.id)) continue;
+      let score = d.toll[d.size - 1] * 10;
+      score += threatLevel(opp) * (difficulty === 'hard' ? 1 : 0.3);
+      if (score > bestScore) { bestScore = score; best = { targetId: opp.id, districtId: d.id, score }; }
+    }
+  }
+  return best;
+}
+
+function shouldPlayFreeze(state, defender, attacker, context, difficulty) {
+  const hasFreeze = defender.hand.some(c => c.type === 'action' && c.action === 'freeze');
+  if (!hasFreeze) return false;
+  if (difficulty === 'easy') return Math.random() < 0.3;
+  let impact = 0;
+  if (context.action === 'permit_seize') {
+    impact = 200 + districtById(context.districtId).toll[districtById(context.districtId).size - 1] * 10;
+  } else if (context.action === 'eviction') {
+    const d = districtById(context.districtId);
+    const count = (defender.board[context.districtId] || []).length;
+    impact = count >= d.size - 1 ? 80 : (context.card ? context.card.value * 4 : 10);
+  } else if (context.action === 'rezone') {
+    impact = 30;
+  } else if (context.action === 'toll_notice' || context.action === 'audit' || context.action === 'collection_day') {
+    const amount = context.amount || 0;
+    const maxPay = maxPayable(defender);
+    impact = amount >= maxPay ? amount * 6 : amount * 2;
+  }
+  const threshold = difficulty === 'hard' ? 40 : 70;
+  return impact >= threshold;
+}
+
+function choosePayment(player, amount) {
+  const pool = payableCards(player).map(x => {
+    let safety = -1;
+    if (x.source === 'board') {
+      const d = districtById(x.district);
+      const count = (player.board[x.district] || []).length;
+      safety = count / d.size;
+    }
+    return { ...x, safety };
+  }).sort((a, b) => (a.safety - b.safety) || (a.card.value - b.card.value));
+  const selections = [];
+  let total = 0;
+  for (const item of pool) {
+    if (total >= amount) break;
+    selections.push(item);
+    total += item.card.value;
+  }
+  return selections;
+}
+
+function chooseMove(state, player) {
+  const difficulty = player.difficulty || 'medium';
+  const hand = player.hand;
+  if (hand.length === 0) return { kind: 'pass' };
+  const candidates = [];
+
+  for (const card of hand) {
+    if (card.type === 'cash') {
+      candidates.push({ score: 1 + card.value * 0.01, move: { kind: 'bank', cardId: card.id } });
+      continue;
+    }
+    if (card.type === 'property') {
+      const d = districtById(card.district);
+      const count = (player.board[card.district] || []).length;
+      if (count >= d.size) {
+        candidates.push({ score: 1, move: { kind: 'bank', cardId: card.id } });
+      } else {
+        const gain = districtScore(player, card.district);
+        candidates.push({ score: (difficulty === 'easy' && Math.random() < 0.15) ? 1 : 20 + gain, move: { kind: 'place', cardId: card.id, districtId: card.district } });
+      }
+      continue;
+    }
+    if (card.type === 'wild') {
+      const districtId = bestDistrictForWild(player, card);
+      if (districtId) {
+        candidates.push({ score: (difficulty === 'easy' && Math.random() < 0.15) ? 1 : 25, move: { kind: 'place', cardId: card.id, districtId } });
+      } else {
+        candidates.push({ score: 1, move: { kind: 'bank', cardId: card.id } });
+      }
+      continue;
+    }
+    if (card.type === 'action') {
+      const bankScore = card.value * 1.0;
+      if (card.action === 'quick_sale') {
+        const handPenalty = Math.max(0, player.hand.length - 5) * 2;
+        candidates.push({ score: 6 - handPenalty, move: { kind: 'action', cardId: card.id, action: 'quick_sale', params: {} } });
+      } else if (card.action === 'toll_notice') {
+        const r = evalToll(state, player, card);
+        if (r && r.value > 0) candidates.push({ score: Math.max(bankScore + 0.1, r.value * 1.2), move: { kind: 'action', cardId: card.id, action: 'toll_notice', params: { districtId: r.districtId } } });
+        else candidates.push({ score: bankScore, move: { kind: 'bank', cardId: card.id } });
+      } else if (card.action === 'collection_day') {
+        const v = evalCollectionDay(state, player);
+        candidates.push({ score: Math.max(bankScore + 0.1, v * 1.1), move: { kind: 'action', cardId: card.id, action: 'collection_day', params: {} } });
+      } else if (card.action === 'double_toll') {
+        let potential = 0;
+        hand.filter(c => c.action === 'toll_notice').forEach(tc => { const r = evalToll(state, player, tc); if (r) potential = Math.max(potential, r.value); });
+        if (hand.some(c => c.action === 'collection_day')) potential = Math.max(potential, evalCollectionDay(state, player));
+        if (potential > 0 && state.tollMultiplier === 1) {
+          candidates.push({ score: potential, move: { kind: 'action', cardId: card.id, action: 'double_toll', params: {} } });
+        } else {
+          candidates.push({ score: bankScore, move: { kind: 'bank', cardId: card.id } });
+        }
+      } else if (card.action === 'improve_annex' || card.action === 'improve_tower') {
+        const kind = card.action === 'improve_annex' ? 'annex' : 'tower';
+        const eligible = DISTRICTS.filter(d => canImprove(player, d.id, kind));
+        if (eligible.length > 0) {
+          const best = eligible.slice().sort((a, b) => tollForDistrict(player, b.id) - tollForDistrict(player, a.id))[0];
+          candidates.push({ score: 60, move: { kind: 'action', cardId: card.id, action: card.action, params: { districtId: best.id } } });
+        } else {
+          candidates.push({ score: bankScore, move: { kind: 'bank', cardId: card.id } });
+        }
+      } else if (card.action === 'audit') {
+        const r = evalAudit(state, player, difficulty);
+        if (r) candidates.push({ score: Math.max(bankScore + 0.1, 8), move: { kind: 'action', cardId: card.id, action: 'audit', params: { targetId: r.targetId } } });
+        else candidates.push({ score: bankScore, move: { kind: 'bank', cardId: card.id } });
+      } else if (card.action === 'eviction') {
+        const r = evalEviction(state, player, difficulty);
+        if (r && r.score > bankScore) candidates.push({ score: r.score, move: { kind: 'action', cardId: card.id, action: 'eviction', params: { targetId: r.targetId, districtId: r.districtId, cardId: r.cardId } } });
+        else candidates.push({ score: bankScore, move: { kind: 'bank', cardId: card.id } });
+      } else if (card.action === 'rezone') {
+        const r = evalRezone(state, player, difficulty);
+        if (r && r.net > bankScore) candidates.push({ score: r.net, move: { kind: 'action', cardId: card.id, action: 'rezone', params: { targetId: r.targetId, give: r.give, take: r.take } } });
+        else candidates.push({ score: bankScore, move: { kind: 'bank', cardId: card.id } });
+      } else if (card.action === 'permit_seize') {
+        const r = evalSeize(state, player, difficulty);
+        if (r) candidates.push({ score: 500, move: { kind: 'action', cardId: card.id, action: 'permit_seize', params: { targetId: r.targetId, districtId: r.districtId } } });
+        else candidates.push({ score: bankScore, move: { kind: 'bank', cardId: card.id } });
+      } else if (card.action === 'freeze') {
+        const worthProtecting = countCompleteSets(player) > 0 || DISTRICTS.some(d => (player.board[d.id] || []).length >= d.size - 1);
+        const keepReserve = difficulty !== 'easy' && worthProtecting;
+        candidates.push({ score: keepReserve ? -5 : bankScore, move: { kind: 'bank', cardId: card.id } });
+      }
+    }
+  }
+
+  if (candidates.length === 0) return { kind: 'pass' };
+  candidates.sort((a, b) => b.score - a.score);
+  const top = candidates[0];
+  if (top.score <= -1) return { kind: 'pass' };
+  return top.move;
+}
+
+/* =========================================================================
+   APP / UI
+   ========================================================================= */
+
+let state = null;
+let pendingHumanResolve = null;
+
+function waitForHuman() { return new Promise(resolve => { pendingHumanResolve = resolve; }); }
+function resolveHuman(action) { if (pendingHumanResolve) { const r = pendingHumanResolve; pendingHumanResolve = null; r(action); } }
+
+function askModal(renderFn) {
+  return new Promise(resolve => {
+    const overlay = document.getElementById('overlay');
+    const modal = document.getElementById('modal');
+    modal.innerHTML = '';
+    overlay.classList.add('show');
+    const close = (val) => { overlay.classList.remove('show'); resolve(val); };
+    renderFn(modal, close);
+  });
+}
+
+function cardLabel(card) {
+  if (card.type === 'cash') return `Cash ($${card.value}M)`;
+  if (card.type === 'property') return `${card.name} (${districtById(card.district).name})`;
+  if (card.type === 'wild') return card.name;
+  if (card.type === 'action') return `${card.name} — ${ACTION_DEFS[card.action].blurb}`;
+  return card.name;
+}
+
+function wildBackground(card) {
+  const colors = card.districts.map(id => districtById(id).color);
+  if (colors.length <= 4) {
+    const step = 100 / colors.length;
+    const stops = [];
+    colors.forEach((c, i) => { stops.push(`${c} ${(i * step).toFixed(1)}%`); stops.push(`${c} ${((i + 1) * step).toFixed(1)}%`); });
+    return `linear-gradient(135deg, ${stops.join(', ')})`;
+  }
+  // Universal wild: soft multi-color blend across every district, since it belongs everywhere.
+  const stops = colors.map((c, i) => `${c} ${Math.round((i / (colors.length - 1)) * 100)}%`);
+  return `linear-gradient(135deg, ${stops.join(', ')})`;
+}
+
+function cardEl(card, { clickable = false, onClick = null } = {}) {
+  const div = document.createElement('div');
+  div.className = 'card ' + card.type + (clickable ? ' clickable' : '');
+  if (card.type === 'property') {
+    const color = districtById(card.district).color;
+    div.style.background = `linear-gradient(160deg, ${color}dd, ${color}66)`;
+  } else if (card.type === 'wild' || (card.type === 'action' && card.action === 'toll_notice')) {
+    div.style.background = wildBackground(card);
+  }
+  const header = document.createElement('div');
+  header.className = 'c-header';
+  const name = document.createElement('div');
+  name.className = 'c-name';
+  name.textContent = card.type === 'cash' ? 'Cash' : card.name;
+  const val = document.createElement('div');
+  val.className = 'c-value';
+  val.textContent = '$' + card.value + 'M';
+  header.appendChild(name);
+  header.appendChild(val);
+  const sub = document.createElement('div');
+  sub.className = 'c-sub';
+  sub.textContent = card.type === 'property' ? districtById(card.district).name
+    : card.type === 'wild' ? card.districts.map(id => districtById(id).name).join(' / ')
+    : card.type === 'action' ? ACTION_DEFS[card.action].blurb
+    : '';
+  div.appendChild(header);
+  div.appendChild(sub);
+  if (clickable && onClick) div.addEventListener('click', onClick);
+  return div;
+}
+
+function districtSlotEl(player, districtId, opts = {}) {
+  const d = districtById(districtId);
+  const cards = player.board[districtId] || [];
+  const complete = cards.length >= d.size;
+  const div = document.createElement('div');
+  div.className = 'district-slot' + (complete ? ' complete' : '');
+  const imp = player.improvements[districtId] || {};
+  const impLine = (imp.annex ? ' 🏗️Casita' : '') + (imp.tower ? ' 🗼Inn' : '');
+
+  const nameDiv = document.createElement('div');
+  nameDiv.className = 'd-name';
+  nameDiv.style.color = d.color;
+  nameDiv.textContent = d.name;
+
+  const barsDiv = document.createElement('div');
+  barsDiv.className = 'd-bars';
+  cards.forEach(c => {
+    const bar = document.createElement('div');
+    bar.className = 'd-bar';
+    bar.style.background = d.color;
+    bar.title = c.name;
+    bar.textContent = c.name;
+    if (opts.interactive && c.type === 'wild' && player.hand.some(h => h.type === 'property' && h.district === districtId)) {
+      bar.classList.add('swappable');
+      bar.title = `${c.name} — click to swap in the real property and free this Wild`;
+      bar.onclick = () => opts.onWildSwap(districtId, c.id);
+    }
+    barsDiv.appendChild(bar);
+  });
+  for (let i = 0; i < Math.max(d.size - cards.length, 0); i++) {
+    const empty = document.createElement('div');
+    empty.className = 'd-bar empty';
+    barsDiv.appendChild(empty);
+  }
+
+  const countDiv = document.createElement('div');
+  countDiv.className = 'd-count';
+  countDiv.textContent = `${cards.length}/${d.size} built${complete ? ' ✓' : ''}${impLine}`;
+
+  const tollDiv = document.createElement('div');
+  tollDiv.className = 'd-count';
+  tollDiv.textContent = `toll: $${tollForDistrict(player, districtId) || 0}M`;
+
+  div.appendChild(nameDiv);
+  div.appendChild(barsDiv);
+  div.appendChild(countDiv);
+  div.appendChild(tollDiv);
+  return div;
+}
+
+function renderOpponents() {
+  const row = document.getElementById('opponentsRow');
+  row.innerHTML = '';
+  state.players.forEach((p, idx) => {
+    if (!p.isBot) return;
+    const div = document.createElement('div');
+    div.className = 'opp-card' + (state.turn === idx && state.phase !== 'over' ? ' active' : '');
+    const h3 = document.createElement('h3');
+    h3.innerHTML = `<span>${p.name}</span>`;
+    div.appendChild(h3);
+    const owned = DISTRICTS.filter(d => (p.board[d.id] || []).length > 0);
+    const grid = document.createElement('div');
+    grid.className = 'opp-board-grid';
+    if (owned.length === 0) grid.innerHTML = '<span class="hint">no buildings yet</span>';
+    owned.forEach(d => grid.appendChild(districtSlotEl(p, d.id)));
+    div.appendChild(grid);
+    const stat = document.createElement('div');
+    stat.className = 'stat-line';
+    stat.innerHTML = `<span>✋ ${p.hand.length}</span><span>🏦 $${p.bank.reduce((s,c)=>s+c.value,0)}M</span><span>🏆 ${countCompleteSets(p)}/3 sets</span>`;
+    div.appendChild(stat);
+    row.appendChild(div);
+  });
+}
+
+function renderLog() {
+  const el = document.getElementById('log');
+  el.innerHTML = state.log.slice(-40).map(l => `<div class="entry">${l}</div>`).join('');
+  el.scrollTop = el.scrollHeight;
+}
+
+function renderCenter() {
+  const human = state.players.find(p => !p.isBot);
+  const current = state.players[state.turn];
+  document.getElementById('turnIndicator').textContent = state.phase === 'over' ? 'Game over' : `${current.isBot ? current.name + "'s" : 'Your'} turn`;
+  document.getElementById('pileInfo').textContent = `Draw pile: ${state.deck.length} · Discard: ${state.discard.length}` + (state.tollMultiplier > 1 ? ' · Double Rent active!' : '');
+  document.getElementById('playsLeft').textContent = current === human && state.phase === 'play' ? `Plays left: ${state.playsLeft}` : '';
+}
+
+function swapWildForProperty(districtId, wildCardId) {
+  const human = state.players.find(p => !p.isBot);
+  const arr = human.board[districtId];
+  if (!arr) return;
+  const wildIdx = arr.findIndex(c => c.id === wildCardId);
+  const propIdx = human.hand.findIndex(c => c.type === 'property' && c.district === districtId);
+  if (wildIdx === -1 || propIdx === -1) return;
+  const [wildCard] = arr.splice(wildIdx, 1);
+  const [propCard] = human.hand.splice(propIdx, 1);
+  arr.push(propCard);
+  human.hand.push(wildCard);
+  log(state, `${human.name} swaps ${wildCard.name} for ${propCard.name} in ${districtById(districtId).name}, freeing the Wild.`);
+  render();
+}
+
+function renderYou() {
+  const human = state.players.find(p => !p.isBot);
+  const board = document.getElementById('yourBoard');
+  board.innerHTML = '';
+  const canRearrange = state.players[state.turn] === human && state.phase === 'play';
+  DISTRICTS.forEach(d => board.appendChild(districtSlotEl(human, d.id, canRearrange ? { interactive: true, onWildSwap: swapWildForProperty } : {})));
+
+  const bank = document.getElementById('yourBank');
+  bank.innerHTML = '';
+  if (human.bank.length === 0) bank.innerHTML = '<span class="hint">empty</span>';
+  human.bank.forEach(c => bank.appendChild(cardEl(c)));
+
+  const handDiv = document.getElementById('yourHand');
+  handDiv.innerHTML = '';
+  const isMyTurn = state.players[state.turn] === human && state.phase === 'play' && state.playsLeft > 0;
+  human.hand.forEach(c => {
+    handDiv.appendChild(cardEl(c, { clickable: isMyTurn, onClick: () => resolveHuman({ type: 'card', cardId: c.id }) }));
+  });
+
+  document.getElementById('endTurnBtn').disabled = !isMyTurn && !(state.players[state.turn] === human && state.phase === 'play');
+}
+
+function render() {
+  if (!state) return;
+  renderOpponents();
+  renderCenter();
+  renderLog();
+  renderYou();
+  if (state.winner != null) showWin();
+}
+
+function showWin() {
+  const w = state.players.find(p => p.id === state.winner);
+  const human = state.players.find(p => !p.isBot);
+  document.getElementById('winTitle').textContent = w === human ? 'You win! 🏙️' : `${w.name} wins`;
+  document.getElementById('winBody').textContent = w === human
+    ? 'You completed three districts first.'
+    : `${w.name} completed three districts first. Better luck next time.`;
+  document.getElementById('winOverlay').classList.add('show');
+}
+
+/* ---- Freeze window (used on both bot and human attacks) ---- */
+
+async function runFreezeWindow(attacker, targets, action, extra) {
+  const survivors = [];
+  for (const target of targets) {
+    let cancelled = false;
+    let side = 'defender';
+    let guard = 0;
+    while (guard++ < 10) {
+      if (side === 'defender') {
+        const hasFreeze = target.hand.some(c => c.type === 'action' && c.action === 'freeze');
+        if (!hasFreeze) break;
+        let willPlay;
+        if (target.isBot) {
+          const ctx = { action, amount: extra.amount, districtId: extra.districtId, card: extra.card };
+          willPlay = shouldPlayFreeze(state, target, attacker, ctx, target.difficulty);
+        } else {
+          willPlay = await askModal((modal, close) => {
+            modal.innerHTML = `<h3>${attacker.name} plays ${ACTION_DEFS[action].name}</h3>
+              <p>${describeAttack(attacker, target, action, extra)}</p>
+              <p>You have a "Yeah, no." card. Use it to cancel this?</p>
+              <div class="modal-actions">
+                <button class="secondary" id="noBtn">No, let it happen</button>
+                <button class="primary" id="yesBtn">Use "Yeah, no."</button>
+              </div>`;
+            modal.querySelector('#yesBtn').onclick = () => close(true);
+            modal.querySelector('#noBtn').onclick = () => close(false);
+          });
+        }
+        if (willPlay) {
+          const fc = target.hand.find(c => c.type === 'action' && c.action === 'freeze');
+          removeFromHand(target, fc.id);
+          state.discard.push(fc);
+          log(state, `${target.name} ${sv(target, 'play', 'plays')} "Yeah, no." against ${poss(attacker)} ${ACTION_DEFS[action].name}.`);
+          cancelled = !cancelled;
+          side = 'attacker';
+          render();
+        } else break;
+      } else {
+        const hasFreeze = attacker.hand.some(c => c.type === 'action' && c.action === 'freeze');
+        if (!hasFreeze) break;
+        let willPlay;
+        if (attacker.isBot) {
+          willPlay = Math.random() < (attacker.difficulty === 'hard' ? 0.6 : attacker.difficulty === 'medium' ? 0.35 : 0.1);
+        } else {
+          willPlay = await askModal((modal, close) => {
+            modal.innerHTML = `<h3>${target.name} freezes your ${ACTION_DEFS[action].name}!</h3>
+              <p>You have a "Yeah, no." card too. Play it to cancel their cancellation?</p>
+              <div class="modal-actions">
+                <button class="secondary" id="noBtn">No</button>
+                <button class="primary" id="yesBtn">Counter with "Yeah, no."</button>
+              </div>`;
+            modal.querySelector('#yesBtn').onclick = () => close(true);
+            modal.querySelector('#noBtn').onclick = () => close(false);
+          });
+        }
+        if (willPlay) {
+          const fc = attacker.hand.find(c => c.type === 'action' && c.action === 'freeze');
+          removeFromHand(attacker, fc.id);
+          state.discard.push(fc);
+          log(state, `${attacker.name} ${sv(attacker, 'counter', 'counters')} with ${attacker.isBot ? 'their' : 'your'} own "Yeah, no."`);
+          cancelled = !cancelled;
+          side = 'defender';
+          render();
+        } else break;
+      }
+    }
+    if (!cancelled) survivors.push(target);
+    else log(state, `${poss(attacker)} ${ACTION_DEFS[action].name} against ${target.name} was frozen.`);
+  }
+  return survivors;
+}
+
+function describeAttack(attacker, target, action, extra) {
+  if (action === 'toll_notice') return `${attacker.name} charges toll for ${districtById(extra.districtId).name}: $${extra.amount}M.`;
+  if (action === 'collection_day') return `${attacker.name} calls a Sunshine Tax: $${extra.amount}M.`;
+  if (action === 'audit') return `${attacker.name} sends a Hefty Fine demanding $5M.`;
+  if (action === 'eviction') return `${attacker.name} wants to steal a building from your board.`;
+  if (action === 'rezone') return `${attacker.name} wants to swap a building with you.`;
+  if (action === 'permit_seize') return `${attacker.name} wants to seize your completed ${districtById(extra.districtId).name} set.`;
+  return '';
+}
+
+/* ---- Payment flow ---- */
+
+async function requestPayment(payer, payee, amount) {
+  if (payer.isBot) {
+    const sel = choosePayment(payer, amount);
+    applyPayment(state, payer, payee, sel);
+    log(state, `${payer.name} pays ${payee.name} $${sel.reduce((s,x)=>s+x.card.value,0)}M.`);
+    return;
+  }
+  const pool = payableCards(payer);
+  const totalAvailable = pool.reduce((s, x) => s + x.card.value, 0);
+  if (totalAvailable === 0) { log(state, `${payer.name} have nothing to pay with.`); return; }
+  const sel = await askModal((modal, close) => {
+    const chosen = new Set();
+    const renderList = () => {
+      const total = [...chosen].reduce((s, id) => s + pool.find(x => x.card.id === id).card.value, 0);
+      list.innerHTML = '';
+      pool.forEach(item => {
+        const btn = document.createElement('div');
+        btn.className = 'choice-btn' + (chosen.has(item.card.id) ? ' selected' : '');
+        btn.textContent = `${cardLabel(item.card)} — $${item.card.value}M`;
+        btn.onclick = () => { chosen.has(item.card.id) ? chosen.delete(item.card.id) : chosen.add(item.card.id); renderList(); };
+        list.appendChild(btn);
+      });
+      totalLine.textContent = `Selected: $${total}M / needed $${amount}M (owe up to $${totalAvailable}M available)`;
+      confirmBtn.disabled = total < Math.min(amount, totalAvailable);
+    };
+    modal.innerHTML = `<h3>Pay ${payee.name} $${amount}M</h3><p>Choose cards from your bank or board to pay with (no change given).</p>`;
+    const list = document.createElement('div');
+    list.className = 'choice-list';
+    const totalLine = document.createElement('div');
+    totalLine.className = 'pay-total';
+    const actions = document.createElement('div');
+    actions.className = 'modal-actions';
+    const confirmBtn = document.createElement('button');
+    confirmBtn.className = 'primary';
+    confirmBtn.textContent = 'Pay';
+    confirmBtn.onclick = () => close([...chosen].map(id => pool.find(x => x.card.id === id)));
+    actions.appendChild(confirmBtn);
+    modal.appendChild(list);
+    modal.appendChild(totalLine);
+    modal.appendChild(actions);
+    renderList();
+  });
+  applyPayment(state, payer, payee, sel);
+  log(state, `${payer.name} pay ${payee.name} $${sel.reduce((s,x)=>s+x.card.value,0)}M.`);
+}
+
+/* ---- Resolving a committed action (used for both bot and human actors) ---- */
+
+async function resolveAction(actor, action, params) {
+  if (action === 'improve_annex' || action === 'improve_tower') {
+    addImprovement(state, actor, params.districtId, action === 'improve_annex' ? 'annex' : 'tower', params.card);
+    return;
+  }
+  if (action === 'double_toll') {
+    state.tollMultiplier = 2;
+    log(state, `${actor.name} ${sv(actor, 'play', 'plays')} Double Rent — the next Rent or Sunshine Tax this turn pays double.`);
+    return;
+  }
+  if (action === 'quick_sale') {
+    const drawn = drawFromDeck(state, 2);
+    actor.hand.push(...drawn);
+    log(state, `${actor.name} ${sv(actor, 'use', 'uses')} Draw Two Cards.`);
+    return;
+  }
+
+  let targets = [];
+  if (action === 'toll_notice' || action === 'collection_day') targets = opponents(state, actor);
+  else if (action === 'audit' || action === 'eviction' || action === 'rezone' || action === 'permit_seize') targets = [state.players[params.targetId]];
+
+  let amount;
+  if (action === 'audit') amount = 5;
+  else if (action === 'toll_notice') amount = tollForDistrict(actor, params.districtId) * state.tollMultiplier;
+  else if (action === 'collection_day') amount = 2 * state.tollMultiplier;
+  if (action === 'toll_notice' || action === 'collection_day') state.tollMultiplier = 1;
+
+  const extra = { amount, districtId: params.districtId };
+  const survivors = targets.length ? await runFreezeWindow(actor, targets, action, extra) : [];
+  if (survivors.length === 0 && targets.length) return;
+
+  if (action === 'toll_notice') {
+    log(state, `${actor.name} ${sv(actor, 'charge', 'charges')} toll for ${districtById(params.districtId).name} ($${amount}M each).`);
+    for (const t of survivors) await requestPayment(t, actor, amount);
+  } else if (action === 'collection_day') {
+    log(state, `${actor.name} ${sv(actor, 'call', 'calls')} a Sunshine Tax — $${amount}M from each opponent.`);
+    for (const t of survivors) await requestPayment(t, actor, amount);
+  } else if (action === 'audit') {
+    await requestPayment(survivors[0], actor, 5);
+  } else if (action === 'eviction') {
+    transferProperty(state, survivors[0], actor, params.districtId, params.cardId);
+  } else if (action === 'rezone') {
+    transferProperty(state, actor, survivors[0], params.give.district, params.give.card.id);
+    transferProperty(state, survivors[0], actor, params.take.district, params.take.card.id);
+  } else if (action === 'permit_seize') {
+    seizeSet(state, survivors[0], actor, params.districtId);
+  }
+}
+
+/* ---- Human card-play handling ---- */
+
+async function handleHumanCard(cardId) {
+  const human = state.players.find(p => !p.isBot);
+  const card = human.hand.find(c => c.id === cardId);
+  if (!card) return;
+
+  if (card.type === 'cash') {
+    removeFromHand(human, cardId); bankCard(human, card);
+    log(state, `${human.name} bank ${card.name}.`);
+    state.playsLeft--; return;
+  }
+
+  if (card.type === 'property') {
+    removeFromHand(human, cardId); placeProperty(state, human, card, card.district);
+    state.playsLeft--; checkWin(state); return;
+  }
+
+  if (card.type === 'wild') {
+    const openDistricts = card.districts.filter(id => (human.board[id] || []).length < districtById(id).size);
+    if (openDistricts.length === 0) {
+      removeFromHand(human, cardId); bankCard(human, card);
+      log(state, `${human.name} bank ${card.name} (no open district).`);
+      state.playsLeft--; return;
+    }
+    const choice = await askModal((modal, close) => {
+      modal.innerHTML = `<h3>Place ${card.name}</h3><p>Choose a district, or bank it for cash instead.</p>`;
+      const list = document.createElement('div'); list.className = 'choice-list';
+      openDistricts.forEach(id => {
+        const d = districtById(id);
+        const btn = document.createElement('div'); btn.className = 'choice-btn';
+        btn.textContent = `${d.name} (${(human.board[id]||[]).length}/${d.size} built)`;
+        btn.onclick = () => close({ kind: 'place', districtId: id });
+        list.appendChild(btn);
+      });
+      const bankBtn = document.createElement('div'); bankBtn.className = 'choice-btn';
+      bankBtn.textContent = `Bank for $${card.value}M instead`;
+      bankBtn.onclick = () => close({ kind: 'bank' });
+      list.appendChild(bankBtn);
+      modal.appendChild(list);
+    });
+    removeFromHand(human, cardId);
+    if (choice.kind === 'place') { placeProperty(state, human, card, choice.districtId); checkWin(state); }
+    else { bankCard(human, card); log(state, `${human.name} bank ${card.name}.`); }
+    state.playsLeft--; return;
+  }
+
+  if (card.type === 'action') {
+    const choice = await askModal((modal, close) => {
+      modal.innerHTML = `<h3>${card.name}</h3><p>${ACTION_DEFS[card.action].blurb}</p>`;
+      const list = document.createElement('div'); list.className = 'choice-list';
+      const playBtn = document.createElement('div'); playBtn.className = 'choice-btn';
+      playBtn.textContent = 'Play for effect';
+      playBtn.onclick = () => close('play');
+      const bankBtn = document.createElement('div'); bankBtn.className = 'choice-btn';
+      bankBtn.textContent = `Bank for $${card.value}M instead`;
+      bankBtn.onclick = () => close('bank');
+      const cancelBtn = document.createElement('div'); cancelBtn.className = 'choice-btn';
+      cancelBtn.textContent = 'Cancel (do nothing)';
+      cancelBtn.onclick = () => close('cancel');
+      list.appendChild(playBtn); list.appendChild(bankBtn); list.appendChild(cancelBtn);
+      modal.appendChild(list);
+    });
+    if (choice === 'cancel') return;
+    if (choice === 'bank') {
+      removeFromHand(human, cardId); bankCard(human, card);
+      log(state, `${human.name} bank ${card.name}.`);
+      state.playsLeft--; return;
+    }
+
+    const params = await buildActionParams(human, card);
+    if (!params) return; // no valid target, do nothing (card stays in hand)
+    removeFromHand(human, cardId);
+    const isImprovement = card.action === 'improve_annex' || card.action === 'improve_tower';
+    if (!isImprovement) state.discard.push(card);
+    state.playsLeft--;
+    log(state, `${human.name} play ${card.name}.`);
+    await resolveAction(human, card.action, params);
+    checkWin(state);
+  }
+}
+
+function districtTintStyle(districtId) {
+  const d = districtById(districtId);
+  return `background:${d.color}22; border-left:4px solid ${d.color};`;
+}
+
+function addCancelButton(list, close) {
+  const cancelBtn = document.createElement('div');
+  cancelBtn.className = 'choice-btn cancel';
+  cancelBtn.textContent = 'Cancel';
+  cancelBtn.onclick = () => close(null);
+  list.appendChild(cancelBtn);
+}
+
+async function buildActionParams(human, card) {
+  const action = card.action;
+  if (action === 'quick_sale' || action === 'collection_day' || action === 'double_toll') return {};
+
+  if (action === 'improve_annex' || action === 'improve_tower') {
+    const kind = action === 'improve_annex' ? 'annex' : 'tower';
+    const eligible = DISTRICTS.filter(d => canImprove(human, d.id, kind));
+    if (eligible.length === 0) {
+      await askModal((modal, close) => { modal.innerHTML = `<h3>No eligible district</h3><p>${kind === 'annex' ? 'You need a completed district without a Casita yet.' : 'You need a completed district with a Casita but no Inn yet.'}</p><div class="modal-actions"><button class="primary" id="ok">OK</button></div>`; modal.querySelector('#ok').onclick = () => close(); });
+      return null;
+    }
+    return await askModal((modal, close) => {
+      modal.innerHTML = `<h3>${ACTION_DEFS[action].name}</h3><p>Choose a district to attach it to.</p>`;
+      const list = document.createElement('div'); list.className = 'choice-list';
+      eligible.forEach(d => {
+        const btn = document.createElement('div'); btn.className = 'choice-btn district-tinted'; btn.style.cssText = districtTintStyle(d.id);
+        btn.textContent = `${d.name} (toll $${tollForDistrict(human, d.id)}M now)`;
+        btn.onclick = () => close({ districtId: d.id, card });
+        list.appendChild(btn);
+      });
+      addCancelButton(list, close);
+      modal.appendChild(list);
+    });
+  }
+
+  if (action === 'toll_notice') {
+    const owned = card.districts.filter(id => (human.board[id] || []).length > 0).map(id => districtById(id));
+    if (owned.length === 0) {
+      await askModal((modal, close) => { modal.innerHTML = `<h3>No eligible district</h3><p>You need a building in one of this card's districts (${card.districts.map(id => districtById(id).name).join(' / ')}) to charge toll.</p><div class="modal-actions"><button class="primary" id="ok">OK</button></div>`; modal.querySelector('#ok').onclick = () => close(); });
+      return null;
+    }
+    return await askModal((modal, close) => {
+      modal.innerHTML = `<h3>${card.name}</h3><p>Choose a district to charge toll for.</p>`;
+      const list = document.createElement('div'); list.className = 'choice-list';
+      owned.forEach(d => {
+        const toll = tollForDistrict(human, d.id);
+        const btn = document.createElement('div'); btn.className = 'choice-btn district-tinted'; btn.style.cssText = districtTintStyle(d.id);
+        btn.textContent = `${d.name}: $${toll}M from each opponent`;
+        btn.onclick = () => close({ districtId: d.id });
+        list.appendChild(btn);
+      });
+      addCancelButton(list, close);
+      modal.appendChild(list);
+    });
+  }
+
+  const opps = opponents(state, human);
+
+  if (action === 'audit') {
+    if (opps.length === 1) return { targetId: opps[0].id };
+    return await askModal((modal, close) => {
+      modal.innerHTML = `<h3>Hefty Fine</h3><p>Choose who to collect $5M from.</p>`;
+      const list = document.createElement('div'); list.className = 'choice-list';
+      opps.forEach(o => { const btn = document.createElement('div'); btn.className = 'choice-btn'; btn.textContent = o.name; btn.onclick = () => close({ targetId: o.id }); list.appendChild(btn); });
+      addCancelButton(list, close);
+      modal.appendChild(list);
+    });
+  }
+
+  if (action === 'eviction') {
+    const allTargets = [];
+    opps.forEach(o => stealableProperties(o).forEach(item => allTargets.push({ opp: o, ...item })));
+    if (allTargets.length === 0) {
+      await askModal((modal, close) => { modal.innerHTML = `<h3>No targets</h3><p>No opponent has a stealable building.</p><div class="modal-actions"><button class="primary" id="ok">OK</button></div>`; modal.querySelector('#ok').onclick = () => close(); });
+      return null;
+    }
+    return await askModal((modal, close) => {
+      modal.innerHTML = `<h3>Steal</h3><p>Choose a building to take.</p>`;
+      const list = document.createElement('div'); list.className = 'choice-list';
+      allTargets.forEach(t => {
+        const btn = document.createElement('div'); btn.className = 'choice-btn district-tinted'; btn.style.cssText = districtTintStyle(t.district);
+        btn.textContent = `${t.opp.name}: ${t.card.name} (${districtById(t.district).name})`;
+        btn.onclick = () => close({ targetId: t.opp.id, districtId: t.district, cardId: t.card.id });
+        list.appendChild(btn);
+      });
+      addCancelButton(list, close);
+      modal.appendChild(list);
+    });
+  }
+
+  if (action === 'rezone') {
+    const mine = stealableProperties(human);
+    if (mine.length === 0) {
+      await askModal((modal, close) => { modal.innerHTML = `<h3>Nothing to offer</h3><p>You need a building (not in a completed set) to rezone.</p><div class="modal-actions"><button class="primary" id="ok">OK</button></div>`; modal.querySelector('#ok').onclick = () => close(); });
+      return null;
+    }
+    const give = await askModal((modal, close) => {
+      modal.innerHTML = `<h3>Swap — Step 1</h3><p>Choose one of your buildings to give up.</p>`;
+      const list = document.createElement('div'); list.className = 'choice-list';
+      mine.forEach(m => { const btn = document.createElement('div'); btn.className = 'choice-btn district-tinted'; btn.style.cssText = districtTintStyle(m.district); btn.textContent = `${m.card.name} (${districtById(m.district).name})`; btn.onclick = () => close(m); list.appendChild(btn); });
+      addCancelButton(list, close);
+      modal.appendChild(list);
+    });
+    if (!give) return null;
+    const allTargets = [];
+    opps.forEach(o => stealableProperties(o).forEach(item => allTargets.push({ opp: o, ...item })));
+    if (allTargets.length === 0) {
+      await askModal((modal, close) => { modal.innerHTML = `<h3>No targets</h3><p>No opponent has a stealable building to take in return.</p><div class="modal-actions"><button class="primary" id="ok">OK</button></div>`; modal.querySelector('#ok').onclick = () => close(); });
+      return null;
+    }
+    const take = await askModal((modal, close) => {
+      modal.innerHTML = `<h3>Swap — Step 2</h3><p>Choose a building to take in return.</p>`;
+      const list = document.createElement('div'); list.className = 'choice-list';
+      allTargets.forEach(t => { const btn = document.createElement('div'); btn.className = 'choice-btn district-tinted'; btn.style.cssText = districtTintStyle(t.district); btn.textContent = `${t.opp.name}: ${t.card.name} (${districtById(t.district).name})`; btn.onclick = () => close(t); list.appendChild(btn); });
+      addCancelButton(list, close);
+      modal.appendChild(list);
+    });
+    if (!take) return null;
+    return { targetId: take.opp.id, give, take };
+  }
+
+  if (action === 'permit_seize') {
+    const allTargets = [];
+    opps.forEach(o => DISTRICTS.forEach(d => { if (boardSetComplete(o, d.id) && canSeizeDistrict(human, d.id)) allTargets.push({ opp: o, districtId: d.id }); }));
+    if (allTargets.length === 0) {
+      await askModal((modal, close) => { modal.innerHTML = `<h3>No targets</h3><p>No opponent has a completed district you can legally seize.</p><div class="modal-actions"><button class="primary" id="ok">OK</button></div>`; modal.querySelector('#ok').onclick = () => close(); });
+      return null;
+    }
+    return await askModal((modal, close) => {
+      modal.innerHTML = `<h3>Hostile Takeover</h3><p>Choose a completed district to seize.</p>`;
+      const list = document.createElement('div'); list.className = 'choice-list';
+      allTargets.forEach(t => { const btn = document.createElement('div'); btn.className = 'choice-btn district-tinted'; btn.style.cssText = districtTintStyle(t.districtId); btn.textContent = `${t.opp.name}: ${districtById(t.districtId).name}`; btn.onclick = () => close({ targetId: t.opp.id, districtId: t.districtId }); list.appendChild(btn); });
+      addCancelButton(list, close);
+      modal.appendChild(list);
+    });
+  }
+  return null;
+}
+
+/* ---- Turn orchestration ---- */
+
+async function botTurn(player) {
+  render();
+  autoSwapWilds(state, player);
+  let plays = 0;
+  while (plays < 3) {
+    autoSwapWilds(state, player);
+    const move = chooseMove(state, player);
+    if (move.kind === 'pass') break;
+    await new Promise(r => setTimeout(r, 450));
+    if (move.kind === 'bank') {
+      const card = removeFromHand(player, move.cardId); bankCard(player, card);
+      log(state, `${player.name} banks ${card.name}.`);
+    } else if (move.kind === 'place') {
+      const card = removeFromHand(player, move.cardId); placeProperty(state, player, card, move.districtId);
+      render();
+      if (checkWin(state)) return;
+    } else if (move.kind === 'action') {
+      const card = removeFromHand(player, move.cardId);
+      const isImprovement = move.action === 'improve_annex' || move.action === 'improve_tower';
+      if (!isImprovement) state.discard.push(card);
+      log(state, `${player.name} plays ${card.name}.`);
+      render();
+      await resolveAction(player, move.action, isImprovement ? { ...move.params, card } : move.params);
+      if (checkWin(state)) return;
+    }
+    plays++;
+    render();
+  }
+}
+
+async function humanTurn(player) {
+  render();
+  while (state.playsLeft > 0) {
+    const action = await waitForHuman();
+    if (action.type === 'end') break;
+    if (action.type === 'card') await handleHumanCard(action.cardId);
+    render();
+    if (state.winner != null) return;
+  }
+}
+
+function humanDiscardIfNeeded(player) {
+  return new Promise(resolve => {
+    if (player.hand.length <= 7) return resolve();
+    askModal((modal, close) => {
+      const toDiscard = player.hand.length - 7;
+      const chosen = new Set();
+      modal.innerHTML = `<h3>Discard down to 7 cards</h3><p>Choose ${toDiscard} card(s) to discard.</p>`;
+      const list = document.createElement('div'); list.className = 'choice-list';
+      const render2 = () => {
+        list.innerHTML = '';
+        player.hand.forEach(c => {
+          const btn = document.createElement('div');
+          btn.className = 'choice-btn' + (chosen.has(c.id) ? ' selected' : '');
+          btn.textContent = cardLabel(c);
+          btn.onclick = () => { chosen.has(c.id) ? chosen.delete(c.id) : chosen.add(c.id); render2(); };
+          list.appendChild(btn);
+        });
+        confirmBtn.disabled = chosen.size !== toDiscard;
+      };
+      const actions = document.createElement('div'); actions.className = 'modal-actions';
+      const confirmBtn = document.createElement('button'); confirmBtn.className = 'primary'; confirmBtn.textContent = 'Discard';
+      confirmBtn.onclick = () => close([...chosen]);
+      actions.appendChild(confirmBtn);
+      modal.appendChild(list); modal.appendChild(actions);
+      render2();
+    }).then(ids => {
+      ids.forEach(id => { const c = removeFromHand(player, id); state.discard.push(c); });
+      log(state, `${player.name} discard down to 7 cards.`);
+      resolve();
+    });
+  });
+}
+
+async function gameLoop() {
+  while (state.winner == null) {
+    startTurn(state);
+    render();
+    const player = state.players[state.turn];
+    if (player.isBot) await botTurn(player);
+    else { await humanTurn(player); await humanDiscardIfNeeded(player); }
+    if (state.winner != null) break;
+    endTurn(state);
+    render();
+  }
+  render();
+}
+
+/* ---- Setup screen ---- */
+
+function populateSetup() {
+  const sel = document.getElementById('numPlayers');
+  sel.innerHTML = '';
+  for (let n = 2; n <= 4; n++) { const o = document.createElement('option'); o.value = n; o.textContent = n + ' players'; sel.appendChild(o); }
+  sel.value = 3;
+  const renderBotRows = () => {
+    const n = Number(sel.value);
+    const rows = document.getElementById('botRows');
+    rows.innerHTML = '';
+    for (let i = 1; i < n; i++) {
+      const row = document.createElement('div'); row.className = 'bot-row';
+      row.innerHTML = `<label>Bot ${i}</label>
+        <select id="diff${i}">
+          <option value="easy">Easy</option>
+          <option value="medium" selected>Medium</option>
+          <option value="hard">Hard</option>
+        </select>`;
+      rows.appendChild(row);
+    }
+  };
+  sel.addEventListener('change', renderBotRows);
+  renderBotRows();
+}
+
+function startGame() {
+  const n = Number(document.getElementById('numPlayers').value);
+  const configs = [{ name: 'You', isBot: false }];
+  for (let i = 1; i < n; i++) {
+    const diff = document.getElementById('diff' + i).value;
+    configs.push({ name: `Bot ${i} (${diff})`, isBot: true, difficulty: diff });
+  }
+  state = createGame(configs);
+  dealInitial(state);
+  document.getElementById('setup').style.display = 'none';
+  document.getElementById('game').style.display = 'block';
+  window.JDState = state;
+  gameLoop();
+}
+
+document.getElementById('endTurnBtn').addEventListener('click', () => resolveHuman({ type: 'end' }));
+document.getElementById('startBtn').addEventListener('click', startGame);
+document.getElementById('playAgainBtn').addEventListener('click', () => {
+  document.getElementById('winOverlay').classList.remove('show');
+  document.getElementById('game').style.display = 'none';
+  document.getElementById('setup').style.display = 'block';
+  state = null;
+});
+
+populateSetup();
+
+window.JDAI = { chooseMove, shouldPlayFreeze, choosePayment, evalEviction, evalRezone, evalSeize, evalAudit, evalToll, evalCollectionDay, canImprove, districtScore, threatLevel };
+</script>
+</body>
+</html>
