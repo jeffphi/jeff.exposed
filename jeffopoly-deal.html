@@ -1629,12 +1629,17 @@ function populateSetup() {
   renderBotRows();
 }
 
+const BOT_NAMES = ['Alex', 'Jordan', 'Morgan', 'Casey', 'Riley', 'Quinn', 'Avery', 'Dakota', 'Taylor', 'Sam', 'Reese', 'Jamie'];
+
 function startGame() {
   const n = Number(document.getElementById('numPlayers').value);
+  const pool = [...BOT_NAMES];
   const configs = [{ name: 'You', isBot: false }];
   for (let i = 1; i < n; i++) {
     const diff = document.getElementById('diff' + i).value;
-    configs.push({ name: `Bot ${i} (${diff})`, isBot: true, difficulty: diff });
+    const idx = Math.floor(Math.random() * pool.length);
+    const name = pool.splice(idx, 1)[0];
+    configs.push({ name, isBot: true, difficulty: diff });
   }
   state = createGame(configs);
   dealInitial(state);
