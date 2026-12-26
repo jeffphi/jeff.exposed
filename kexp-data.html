@@ -377,6 +377,19 @@
     .log .err { color: var(--bad); }
     .log .ok { color: var(--good); }
 
+    .bootstrap-note {
+      font-size: 0.82em;
+      color: var(--muted);
+      background: var(--panel-2);
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 8px 10px;
+      margin-bottom: 12px;
+    }
+
+    .bootstrap-note.ok { color: var(--good); }
+    .bootstrap-note.err { color: var(--bad); }
+
     /* --- manage data --- */
     .manage-row {
       display: flex;
@@ -410,6 +423,7 @@
   <main>
     <section class="card">
       <h2>What's stored <span class="hint">in this browser</span></h2>
+      <div class="bootstrap-note" id="bootstrapNote" style="display:none;"></div>
       <div class="stats" id="stats">
         <div class="stat"><div class="value" id="statTotal">–</div><div class="label">Plays stored</div></div>
         <div class="stat"><div class="value" id="statDays">–</div><div class="label">Days with data</div></div>
@@ -546,6 +560,48 @@
         t.oncomplete = () => resolve();
         t.onerror = () => reject(t.error);
       });
+    }
+
+    // --- bootstrap import: a pre-staged full-history export committed alongside
+    // the site, so a fresh browser isn't stuck re-fetching years of data from
+    // KEXP's API one day at a time. Gated by a tiny manifest (just covered dates)
+    // so the ~36MB bootstrap file is only downloaded when it would actually add
+    // days this browser doesn't already have. ---
+    function airdateToPacificDay(airdate) {
+      return new Date(airdate).toLocaleDateString('en-CA', { timeZone: 'America/Los_Angeles' });
+    }
+
+    async function importBootstrapIfNeeded(noteFn) {
+      let manifest;
+      try {
+        const res = await fetch('/kexp/bootstrap-manifest.json');
+        if (!res.ok) return null;
+        manifest = await res.json();
+      } catch (e) {
+        return null; // no bootstrap published, or offline -- fail silently
+      }
+
+      const localCoverage = await idbGetAll('coverage');
+      const localDates = new Set(localCoverage.map(c => c.date));
+      const missingDays = manifest.days.filter(d => !localDates.has(d.date));
+      if (missingDays.length === 0) return { imported: 0 };
+
+      noteFn(`Found ${missingDays.length.toLocaleString()} day(s) in the pre-staged bootstrap not yet in this browser. Downloading…`);
+      const res = await fetch('/kexp/bootstrap-data.json.gz');
+      if (!res.ok || !res.body) throw new Error(`bootstrap fetch failed (${res.status})`);
+      const decompressed = res.body.pipeThrough(new DecompressionStream('gzip'));
+      const text = await new Response(decompressed).text();
+      const data = JSON.parse(text);
+
+      const missingDateSet = new Set(missingDays.map(d => d.date));
+      const playsToInsert = data.plays.filter(p => missingDateSet.has(airdateToPacificDay(p.airdate)));
+      await putPlays(playsToInsert);
+      for (const d of missingDays) {
+        await idbPut('coverage', { date: d.date, count: d.count, fetchedAt: Date.now(), partial: d.partial });
+      }
+
+      noteFn(`Imported ${playsToInsert.length.toLocaleString()} plays across ${missingDays.length.toLocaleString()} day(s) from bootstrap data.`, 'ok');
+      return { imported: missingDays.length, plays: playsToInsert.length };
     }
 
     // --- date / timezone helpers (KEXP airs on Pacific time, which observes DST) ---
@@ -944,6 +1000,22 @@
       startInput.max = today;
       endInput.max = today;
       setRange(addDays(today, -6), today);
+
+      const noteEl = document.getElementById('bootstrapNote');
+      const showNote = (text, cls) => {
+        noteEl.textContent = text;
+        noteEl.className = 'bootstrap-note' + (cls ? ' ' + cls : '');
+        noteEl.style.display = 'block';
+      };
+      try {
+        const result = await importBootstrapIfNeeded(showNote);
+        if (result && result.imported > 0) {
+          await refreshStats();
+          await refreshCalendar();
+        }
+      } catch (err) {
+        showNote(`Bootstrap import failed: ${err.message}`, 'err');
+      }
     })();
   </script>
 </body>

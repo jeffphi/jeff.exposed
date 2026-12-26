@@ -4,3 +4,7 @@ node_modules/
 
 # Local Netlify folder
 .netlify
+
+# Raw KEXP data exports (source material for kexp/bootstrap-data.json.gz,
+# not meant to be committed itself -- see kexp/ for the compressed version)
+kexp-data-backup-*.json
