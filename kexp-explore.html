@@ -657,6 +657,10 @@
     }
 
     // --- analysis: single cursor pass over the range, tallying songs/artists/albums ---
+    function normalizeKey(s) {
+      return (s || '').trim().toLowerCase().replace(/\s+/g, ' ');
+    }
+
     function bump(map, key, label, sub) {
       let entry = map.get(key);
       if (!entry) { entry = { label, sub, count: 0 }; map.set(key, entry); }
@@ -679,7 +683,11 @@
           if (rec.play_type === 'trackplay' && rec.artist && rec.song) {
             total++;
             const aKey = (rec.artist_ids && rec.artist_ids[0]) ? 'id:' + rec.artist_ids[0] : 'name:' + rec.artist;
-            const sKey = rec.recording_id ? 'id:' + rec.recording_id : 'name:' + rec.artist + '|' + rec.song;
+            // Keyed by normalized artist+title, not recording_id: MusicBrainz assigns
+            // separate recording_ids to different pressings/remasters of what's really
+            // the same track, which fragmented "top songs" counts (e.g. two recording_ids
+            // both named "The National Anthem" on the same Radiohead/Kid A release_group).
+            const sKey = 'name:' + normalizeKey(rec.artist) + '|' + normalizeKey(rec.song);
             const artistEntry = bump(artistMap, aKey, rec.artist, null);
             if (!artistEntry.songs) artistEntry.songs = new Map();
             let artistSong = artistEntry.songs.get(sKey);
