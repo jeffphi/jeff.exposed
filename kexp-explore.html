@@ -157,6 +157,36 @@
       font-family: inherit;
     }
 
+    input[type="search"] {
+      background: var(--panel-2);
+      border: 1px solid var(--line);
+      color: var(--text);
+      border-radius: 6px;
+      padding: 8px 10px;
+      font-family: inherit;
+      font-size: 0.92em;
+      width: 100%;
+      max-width: 320px;
+      box-sizing: border-box;
+    }
+
+    input[type="search"]::placeholder {
+      color: var(--muted);
+    }
+
+    .search-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 12px;
+      flex-wrap: wrap;
+    }
+
+    .search-status {
+      color: var(--muted);
+      font-size: 0.85em;
+    }
+
     button.secondary {
       background: transparent;
       border: 1px solid var(--line);
@@ -527,6 +557,35 @@
       </section>
 
       <section class="card">
+        <h2>Search by artist <span class="hint">matches within the selected range</span></h2>
+        <div class="search-row">
+          <input type="search" id="artistSearchInput" placeholder="e.g. Radiohead" autocomplete="off">
+          <span class="search-status" id="searchStatus">Type an artist name to search.</span>
+        </div>
+        <div class="raw-table-wrap">
+          <table class="raw-table">
+            <thead>
+              <tr>
+                <th>Aired</th>
+                <th>Artist</th>
+                <th>Song</th>
+                <th>Album</th>
+                <th>Label</th>
+                <th>Rotation</th>
+                <th>Flags</th>
+              </tr>
+            </thead>
+            <tbody id="searchBody"></tbody>
+          </table>
+        </div>
+        <div class="pager">
+          <button class="secondary" id="searchPrevPage">‹ Prev</button>
+          <span id="searchPageStatus"></span>
+          <button class="secondary" id="searchNextPage">Next ›</button>
+        </div>
+      </section>
+
+      <section class="card">
         <h2>Raw list <span class="hint">newest first</span></h2>
         <div class="raw-table-wrap">
           <table class="raw-table">
@@ -830,11 +889,10 @@
       });
     }
 
-    function renderRawRows(rows) {
-      const body = document.getElementById('rawBody');
+    function renderRawRows(body, rows, emptyMessage) {
       body.innerHTML = '';
       if (!rows.length) {
-        body.innerHTML = '<tr><td colspan="7" class="empty-note">Nothing in this range.</td></tr>';
+        body.innerHTML = `<tr><td colspan="7" class="empty-note">${emptyMessage || 'Nothing in this range.'}</td></tr>`;
         return;
       }
       rows.forEach(rec => {
@@ -865,8 +923,67 @@
 
     async function renderRawPage(keyRange) {
       const rows = await fetchRawPage(keyRange, currentPage * RAW_PAGE_SIZE, RAW_PAGE_SIZE);
-      renderRawRows(rows);
+      renderRawRows(document.getElementById('rawBody'), rows, 'Nothing in this range.');
       updatePager();
+    }
+
+    // --- artist search ---
+    const SEARCH_PAGE_SIZE = 50;
+    let searchResults = [];
+    let searchPage = 0;
+    let searchDebounceTimer = null;
+
+    function searchByArtist(keyRange, query) {
+      return new Promise((resolve, reject) => {
+        const idx = db.transaction('plays', 'readonly').objectStore('plays').index('airdate');
+        const req = idx.openCursor(keyRange, 'prev'); // newest first
+        const q = normalizeKey(query);
+        const results = [];
+        req.onsuccess = () => {
+          const cursor = req.result;
+          if (!cursor) { resolve(results); return; }
+          const rec = cursor.value;
+          if (rec.play_type === 'trackplay' && rec.artist && normalizeKey(rec.artist).includes(q)) {
+            results.push(rec);
+          }
+          cursor.continue();
+        };
+        req.onerror = () => reject(req.error);
+      });
+    }
+
+    function renderSearchPager() {
+      const total = searchResults.length;
+      const totalPages = Math.max(1, Math.ceil(total / SEARCH_PAGE_SIZE));
+      document.getElementById('searchPageStatus').textContent = `Page ${searchPage + 1} of ${totalPages} (${total.toLocaleString()} matching plays)`;
+      document.getElementById('searchPrevPage').disabled = searchPage <= 0;
+      document.getElementById('searchNextPage').disabled = searchPage >= totalPages - 1;
+    }
+
+    function renderSearchPage() {
+      const start = searchPage * SEARCH_PAGE_SIZE;
+      const rows = searchResults.slice(start, start + SEARCH_PAGE_SIZE);
+      const query = document.getElementById('artistSearchInput').value.trim();
+      const emptyMessage = query ? `No plays found for an artist matching "${query}".` : 'Type an artist name to search.';
+      renderRawRows(document.getElementById('searchBody'), rows, emptyMessage);
+      renderSearchPager();
+    }
+
+    async function runArtistSearch() {
+      const query = document.getElementById('artistSearchInput').value.trim();
+      const statusEl = document.getElementById('searchStatus');
+      if (!query) {
+        searchResults = [];
+        searchPage = 0;
+        renderSearchPage();
+        statusEl.textContent = 'Type an artist name to search.';
+        return;
+      }
+      statusEl.textContent = 'Searching…';
+      searchResults = await searchByArtist(currentKeyRange(), query);
+      searchPage = 0;
+      renderSearchPage();
+      statusEl.textContent = rangeStatusText();
     }
 
     // --- main apply flow ---
@@ -886,6 +1003,7 @@
       lastTotal = result.total;
       currentPage = 0;
       await renderRawPage(keyRange);
+      await runArtistSearch();
       rangeStatus.textContent = rangeStatusText();
     }
 
@@ -933,6 +1051,18 @@
     document.getElementById('nextPage').addEventListener('click', async () => {
       const totalPages = Math.max(1, Math.ceil(lastTotal / RAW_PAGE_SIZE));
       if (currentPage < totalPages - 1) { currentPage++; await renderRawPage(currentKeyRange()); }
+    });
+
+    document.getElementById('artistSearchInput').addEventListener('input', () => {
+      clearTimeout(searchDebounceTimer);
+      searchDebounceTimer = setTimeout(runArtistSearch, 250);
+    });
+    document.getElementById('searchPrevPage').addEventListener('click', () => {
+      if (searchPage > 0) { searchPage--; renderSearchPage(); }
+    });
+    document.getElementById('searchNextPage').addEventListener('click', () => {
+      const totalPages = Math.max(1, Math.ceil(searchResults.length / SEARCH_PAGE_SIZE));
+      if (searchPage < totalPages - 1) { searchPage++; renderSearchPage(); }
     });
 
     // --- init ---
