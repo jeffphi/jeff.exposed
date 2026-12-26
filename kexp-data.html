@@ -1,0 +1,929 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <title>KEXP Playlist Data</title>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="description" content="A local, browser-stored archive of KEXP's playlist history, fetched on demand from KEXP's public API." />
+  <meta property="og:title" content="KEXP Playlist Data" />
+  <meta property="og:description" content="A local, browser-stored archive of KEXP's playlist history." />
+  <link rel="icon" href="data:," />
+  <style>
+    :root {
+      --bg: #11161d;
+      --panel: #1a222c;
+      --panel-2: #212b37;
+      --line: #313e4d;
+      --text: #e8edf2;
+      --muted: #8a96a3;
+      --accent: #f4b740;
+      --good: #4CAF50;
+      --bad: #e74c3c;
+      /* sequential blue ramp, dark surface: dim (near-zero) -> bright (high) */
+      --seq-0: #1b2838;
+      --seq-1: #22425e;
+      --seq-2: #2e6db4;
+      --seq-3: #338ced;
+      --seq-4: #7fc3ff;
+      font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      background: radial-gradient(1200px 800px at 50% -10%, #1c2531, var(--bg));
+      color: var(--text);
+      min-height: 100vh;
+      padding-bottom: 40px;
+    }
+
+    a { color: var(--accent); }
+
+    header.top {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      max-width: 900px;
+      margin: 0 auto;
+      padding: 28px 20px 10px;
+    }
+
+    header.top .back {
+      font-size: 0.85em;
+      color: var(--muted);
+      text-decoration: none;
+      margin-bottom: 6px;
+    }
+
+    header.top h1 {
+      margin: 0;
+      font-size: 1.8em;
+    }
+
+    header.top p {
+      margin: 4px 0 0;
+      color: var(--muted);
+      font-size: 0.95em;
+      max-width: 60ch;
+    }
+
+    main {
+      max-width: 900px;
+      margin: 0 auto;
+      padding: 10px 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+    }
+
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      padding: 18px 20px;
+    }
+
+    .card h2 {
+      margin: 0 0 14px;
+      font-size: 1.15em;
+    }
+
+    .card h2 .hint {
+      font-weight: normal;
+      color: var(--muted);
+      font-size: 0.8em;
+      margin-left: 8px;
+    }
+
+    /* --- stats strip --- */
+    .stats {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+
+    .stat {
+      background: var(--panel-2);
+      border-radius: 10px;
+      padding: 10px 14px;
+    }
+
+    .stat .value {
+      font-size: 1.3em;
+      font-weight: 600;
+    }
+
+    .stat .label {
+      color: var(--muted);
+      font-size: 0.78em;
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+    }
+
+    /* --- calendar heatmap --- */
+    .cal-nav {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 10px;
+    }
+
+    .cal-nav button {
+      background: var(--panel-2);
+      border: 1px solid var(--line);
+      color: var(--text);
+      border-radius: 6px;
+      padding: 4px 10px;
+      cursor: pointer;
+      font-size: 0.9em;
+    }
+
+    .cal-nav button:hover { background: var(--line); }
+
+    .cal-nav .year-label {
+      font-weight: 600;
+      min-width: 4em;
+      text-align: center;
+    }
+
+    .cal-wrap {
+      overflow-x: auto;
+      padding-bottom: 4px;
+    }
+
+    .cal-grid {
+      display: grid;
+      grid-template-rows: auto repeat(7, 13px);
+      grid-auto-flow: column;
+      gap: 3px;
+      width: max-content;
+    }
+
+    .cal-month-label {
+      font-size: 0.7em;
+      color: var(--muted);
+      grid-row: 1;
+      white-space: nowrap;
+    }
+
+    .cal-day {
+      width: 13px;
+      height: 13px;
+      border-radius: 3px;
+      background: var(--panel-2);
+      cursor: default;
+    }
+
+    .cal-day.not-fetched {
+      background: transparent;
+      border: 1px dashed var(--line);
+    }
+
+    .cal-day.partial {
+      outline: 1px solid var(--accent);
+      outline-offset: -1px;
+    }
+
+    .cal-day.b0 { background: var(--seq-0); }
+    .cal-day.b1 { background: var(--seq-1); }
+    .cal-day.b2 { background: var(--seq-2); }
+    .cal-day.b3 { background: var(--seq-3); }
+    .cal-day.b4 { background: var(--seq-4); }
+
+    .cal-legend {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      margin-top: 10px;
+      font-size: 0.78em;
+      color: var(--muted);
+      flex-wrap: wrap;
+    }
+
+    .cal-legend .cal-day { cursor: default; }
+
+    .tooltip {
+      position: fixed;
+      pointer-events: none;
+      background: #060a0f;
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      padding: 6px 9px;
+      font-size: 0.8em;
+      color: var(--text);
+      z-index: 50;
+      display: none;
+      white-space: nowrap;
+    }
+
+    /* --- fetch panel --- */
+    .presets {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 14px;
+    }
+
+    .presets button {
+      background: var(--panel-2);
+      border: 1px solid var(--line);
+      color: var(--text);
+      border-radius: 20px;
+      padding: 6px 14px;
+      font-size: 0.85em;
+      cursor: pointer;
+    }
+
+    .presets button:hover { background: var(--line); }
+
+    .range-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 10px;
+    }
+
+    .range-row label {
+      font-size: 0.85em;
+      color: var(--muted);
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+
+    input[type="date"] {
+      background: var(--panel-2);
+      border: 1px solid var(--line);
+      color: var(--text);
+      border-radius: 6px;
+      padding: 6px 8px;
+      font-family: inherit;
+    }
+
+    .checkbox-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 0.85em;
+      color: var(--muted);
+      margin-bottom: 12px;
+    }
+
+    .estimate {
+      font-size: 0.82em;
+      color: var(--muted);
+      margin-bottom: 12px;
+    }
+
+    .btn-row {
+      display: flex;
+      gap: 10px;
+      margin-bottom: 14px;
+    }
+
+    button.primary {
+      background: var(--accent);
+      color: #1b1406;
+      border: none;
+      border-radius: 8px;
+      padding: 9px 18px;
+      font-weight: 600;
+      cursor: pointer;
+      font-size: 0.95em;
+    }
+
+    button.primary:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+
+    button.secondary {
+      background: transparent;
+      border: 1px solid var(--line);
+      color: var(--text);
+      border-radius: 8px;
+      padding: 9px 16px;
+      cursor: pointer;
+      font-size: 0.95em;
+    }
+
+    button.danger {
+      background: transparent;
+      border: 1px solid var(--bad);
+      color: var(--bad);
+      border-radius: 8px;
+      padding: 8px 14px;
+      cursor: pointer;
+      font-size: 0.9em;
+    }
+
+    .progress-wrap {
+      display: none;
+      margin-top: 4px;
+    }
+
+    .progress-wrap.active { display: block; }
+
+    .progress-bar {
+      height: 8px;
+      background: var(--panel-2);
+      border-radius: 4px;
+      overflow: hidden;
+      margin-bottom: 6px;
+    }
+
+    .progress-bar > div {
+      height: 100%;
+      background: var(--accent);
+      width: 0%;
+      transition: width 0.2s;
+    }
+
+    .progress-status {
+      font-size: 0.85em;
+      color: var(--muted);
+      margin-bottom: 8px;
+    }
+
+    .log {
+      background: #060a0f;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 8px 10px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 0.78em;
+      max-height: 160px;
+      overflow-y: auto;
+      color: var(--muted);
+    }
+
+    .log .err { color: var(--bad); }
+    .log .ok { color: var(--good); }
+
+    /* --- manage data --- */
+    .manage-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      align-items: center;
+    }
+
+    input[type="file"] { display: none; }
+
+    footer {
+      max-width: 900px;
+      margin: 10px auto 0;
+      padding: 10px 20px;
+      color: var(--muted);
+      font-size: 0.82em;
+    }
+
+    footer a { color: var(--muted); text-decoration: underline; }
+  </style>
+</head>
+
+<body>
+  <header class="top">
+    <a class="back" href="/index.html">← jeff.exposed</a>
+    <h1>KEXP Playlist Data</h1>
+    <p>A locally-stored archive of what's aired on KEXP, built from their public playlist API. Everything below lives in this browser only — nothing is sent anywhere else.</p>
+  </header>
+
+  <main>
+    <section class="card">
+      <h2>What's stored <span class="hint">in this browser</span></h2>
+      <div class="stats" id="stats">
+        <div class="stat"><div class="value" id="statTotal">–</div><div class="label">Plays stored</div></div>
+        <div class="stat"><div class="value" id="statDays">–</div><div class="label">Days with data</div></div>
+        <div class="stat"><div class="value" id="statEarliest">–</div><div class="label">Earliest date</div></div>
+        <div class="stat"><div class="value" id="statLatest">–</div><div class="label">Latest date</div></div>
+      </div>
+
+      <div class="cal-nav">
+        <button id="calPrev">‹</button>
+        <div class="year-label" id="calYearLabel">—</div>
+        <button id="calNext">›</button>
+      </div>
+      <div class="cal-wrap">
+        <div class="cal-grid" id="calGrid"></div>
+      </div>
+      <div class="cal-legend" id="calLegend"></div>
+    </section>
+
+    <section class="card">
+      <h2>Fetch data <span class="hint">pulls from api.kexp.org, day by day</span></h2>
+      <div class="presets">
+        <button data-preset="today">Today</button>
+        <button data-preset="7">Last 7 days</button>
+        <button data-preset="30">Last 30 days</button>
+        <button data-preset="month">This month</button>
+        <button data-preset="lastmonth">Last month</button>
+      </div>
+      <div class="range-row">
+        <label>Start date <input type="date" id="startDate"></label>
+        <label>End date <input type="date" id="endDate"></label>
+      </div>
+      <div class="checkbox-row">
+        <input type="checkbox" id="refetchCheck">
+        <label for="refetchCheck">Re-fetch days already covered (otherwise they're skipped)</label>
+      </div>
+      <div class="estimate" id="estimate"></div>
+      <div class="btn-row">
+        <button class="primary" id="fetchBtn">Fetch</button>
+        <button class="secondary" id="cancelBtn" style="display:none;">Cancel</button>
+      </div>
+      <div class="progress-wrap" id="progressWrap">
+        <div class="progress-bar"><div id="progressFill"></div></div>
+        <div class="progress-status" id="progressStatus"></div>
+        <div class="log" id="log"></div>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>Manage data</h2>
+      <div class="manage-row">
+        <button class="secondary" id="exportBtn">Export backup (.json)</button>
+        <button class="secondary" id="importBtn">Import backup</button>
+        <input type="file" id="importFile" accept="application/json">
+        <button class="danger" id="clearBtn">Clear all data</button>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    Data via <a href="https://api.kexp.org/v2/" target="_blank" rel="noopener">KEXP's public playlist API</a>.
+    Not affiliated with or endorsed by KEXP. Be kind to their API — this page fetches one day at a time with a short delay between requests.
+  </footer>
+
+  <div class="tooltip" id="tooltip"></div>
+
+  <script>
+    const DB_NAME = 'kexp-data';
+    const DB_VERSION = 1;
+    const API_BASE = 'https://api.kexp.org/v2/plays/';
+    let db;
+
+    function openDB() {
+      return new Promise((resolve, reject) => {
+        const req = indexedDB.open(DB_NAME, DB_VERSION);
+        req.onupgradeneeded = (e) => {
+          const d = e.target.result;
+          if (!d.objectStoreNames.contains('plays')) {
+            const store = d.createObjectStore('plays', { keyPath: 'id' });
+            store.createIndex('airdate', 'airdate', { unique: false });
+          }
+          if (!d.objectStoreNames.contains('coverage')) {
+            d.createObjectStore('coverage', { keyPath: 'date' });
+          }
+        };
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
+      });
+    }
+
+    function tx(storeName, mode) {
+      return db.transaction(storeName, mode).objectStore(storeName);
+    }
+
+    function reqToPromise(req) {
+      return new Promise((resolve, reject) => {
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
+      });
+    }
+
+    function idbCount(storeName) {
+      return reqToPromise(tx(storeName, 'readonly').count());
+    }
+
+    function idbGetAll(storeName) {
+      return reqToPromise(tx(storeName, 'readonly').getAll());
+    }
+
+    function idbGet(storeName, key) {
+      return reqToPromise(tx(storeName, 'readonly').get(key));
+    }
+
+    function idbPut(storeName, value) {
+      return reqToPromise(tx(storeName, 'readwrite').put(value));
+    }
+
+    function idbClear(storeName) {
+      return reqToPromise(tx(storeName, 'readwrite').clear());
+    }
+
+    function idbEdgeAirdate(direction) {
+      return new Promise((resolve, reject) => {
+        const req = tx('plays', 'readonly').index('airdate').openCursor(null, direction);
+        req.onsuccess = () => resolve(req.result ? req.result.value.airdate : null);
+        req.onerror = () => reject(req.error);
+      });
+    }
+
+    function putPlays(records) {
+      return new Promise((resolve, reject) => {
+        const t = db.transaction('plays', 'readwrite');
+        const store = t.objectStore('plays');
+        records.forEach(r => store.put(r));
+        t.oncomplete = () => resolve();
+        t.onerror = () => reject(t.error);
+      });
+    }
+
+    // --- date / timezone helpers (KEXP airs on Pacific time, which observes DST) ---
+    function pad(n) { return String(n).padStart(2, '0'); }
+
+    function todayPacific() {
+      return new Date().toLocaleDateString('en-CA', { timeZone: 'America/Los_Angeles' });
+    }
+
+    function addDays(dayStr, n) {
+      const [y, m, d] = dayStr.split('-').map(Number);
+      const dt = new Date(Date.UTC(y, m - 1, d));
+      dt.setUTCDate(dt.getUTCDate() + n);
+      return `${dt.getUTCFullYear()}-${pad(dt.getUTCMonth() + 1)}-${pad(dt.getUTCDate())}`;
+    }
+
+    function daysBetween(start, end) {
+      const days = [];
+      let cur = start;
+      let guard = 0;
+      while (cur <= end && guard < 20000) {
+        days.push(cur);
+        cur = addDays(cur, 1);
+        guard++;
+      }
+      return days;
+    }
+
+    function pacificOffsetFor(dayStr) {
+      // Probe midday UTC on that calendar date to find Pacific's UTC offset (handles DST).
+      const probe = new Date(dayStr + 'T12:00:00Z');
+      const parts = new Intl.DateTimeFormat('en-US', {
+        timeZone: 'America/Los_Angeles',
+        timeZoneName: 'longOffset'
+      }).formatToParts(probe);
+      const part = parts.find(p => p.type === 'timeZoneName');
+      // part.value looks like "GMT-08:00"
+      return part.value.replace('GMT', '') || '-08:00';
+    }
+
+    function dayBoundaryISO(dayStr) {
+      return `${dayStr}T00:00:00${pacificOffsetFor(dayStr)}`;
+    }
+
+    function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
+
+    async function fetchWithRetry(url, attempts = 3) {
+      let lastErr;
+      for (let i = 0; i < attempts; i++) {
+        try {
+          const res = await fetch(url);
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          return await res.json();
+        } catch (e) {
+          lastErr = e;
+          if (i < attempts - 1) await sleep(500 * (i + 1));
+        }
+      }
+      throw lastErr;
+    }
+
+    // --- fetch run state ---
+    let cancelRequested = false;
+
+    async function fetchDay(dayStr, force) {
+      if (!force) {
+        const existing = await idbGet('coverage', dayStr);
+        if (existing && !existing.partial) return { skipped: true };
+      }
+      const after = dayBoundaryISO(dayStr);
+      const before = dayBoundaryISO(addDays(dayStr, 1));
+      let url = `${API_BASE}?format=json&limit=100&ordering=airdate&airdate_after=${encodeURIComponent(after)}&airdate_before=${encodeURIComponent(before)}`;
+      let count = 0;
+      while (url) {
+        if (cancelRequested) throw new Error('cancelled');
+        const data = await fetchWithRetry(url);
+        // KEXP's API can keep returning a non-null `next` (based on the whole
+        // table's count, not the filtered day's) even once results run out --
+        // stop on an empty page rather than trusting `next` alone, or a single
+        // day's fetch would try to page through the entire multi-million-row table.
+        if (!data.results || data.results.length === 0) break;
+        await putPlays(data.results);
+        count += data.results.length;
+        url = data.next;
+        if (url) await sleep(200);
+      }
+      const partial = dayStr >= todayPacific();
+      await idbPut('coverage', { date: dayStr, count, fetchedAt: Date.now(), partial });
+      return { count, partial, skipped: false };
+    }
+
+    // --- UI: stats ---
+    async function refreshStats() {
+      const total = await idbCount('plays');
+      const days = await idbCount('coverage');
+      const earliest = await idbEdgeAirdate('next');
+      const latest = await idbEdgeAirdate('prev');
+      document.getElementById('statTotal').textContent = total.toLocaleString();
+      document.getElementById('statDays').textContent = days.toLocaleString();
+      document.getElementById('statEarliest').textContent = earliest ? earliest.slice(0, 10) : '—';
+      document.getElementById('statLatest').textContent = latest ? latest.slice(0, 10) : '—';
+    }
+
+    // --- UI: calendar heatmap ---
+    let calYear = new Date().getFullYear();
+    let coverageMap = {}; // date -> {count, partial}
+
+    async function loadCoverageMap() {
+      const rows = await idbGetAll('coverage');
+      coverageMap = {};
+      rows.forEach(r => { coverageMap[r.date] = r; });
+    }
+
+    function bucketFor(count) {
+      // A full day on KEXP airs somewhere around 300-400 plays; bucket by
+      // quarters of that so a partial day (e.g. one still airing) reads lighter.
+      if (count === 0) return 'b0';
+      if (count <= 100) return 'b1';
+      if (count <= 200) return 'b2';
+      if (count <= 300) return 'b3';
+      return 'b4';
+    }
+
+    function renderCalendar() {
+      document.getElementById('calYearLabel').textContent = calYear;
+      const grid = document.getElementById('calGrid');
+      grid.innerHTML = '';
+
+      const jan1 = `${calYear}-01-01`;
+      const dec31 = `${calYear}-12-31`;
+      // pad to start on Sunday
+      const jan1Date = new Date(Date.UTC(calYear, 0, 1));
+      const startPad = jan1Date.getUTCDay(); // 0 = Sunday
+      const gridStart = addDays(jan1, -startPad);
+
+      const dec31Date = new Date(Date.UTC(calYear, 11, 31));
+      const endPad = 6 - dec31Date.getUTCDay();
+      const gridEnd = addDays(dec31, endPad);
+
+      const days = daysBetween(gridStart, gridEnd);
+      const weeks = [];
+      for (let i = 0; i < days.length; i += 7) weeks.push(days.slice(i, i + 7));
+
+      const todayStr = todayPacific();
+      let lastMonth = -1;
+
+      weeks.forEach(week => {
+        const col = document.createElement('div');
+        col.style.display = 'contents';
+
+        const firstOfMonth = week.find(d => d.endsWith('-01'));
+        const label = document.createElement('div');
+        label.className = 'cal-month-label';
+        if (firstOfMonth) {
+          const m = Number(firstOfMonth.slice(5, 7)) - 1;
+          if (m !== lastMonth) {
+            label.textContent = new Date(Date.UTC(2000, m, 1)).toLocaleString('en-US', { month: 'short' });
+            lastMonth = m;
+          }
+        }
+        grid.appendChild(label);
+
+        week.forEach(dayStr => {
+          const cell = document.createElement('div');
+          const inYear = dayStr.startsWith(String(calYear));
+          const cov = coverageMap[dayStr];
+          if (!inYear) {
+            cell.className = 'cal-day';
+            cell.style.visibility = 'hidden';
+          } else if (!cov) {
+            cell.className = 'cal-day not-fetched';
+          } else {
+            cell.className = 'cal-day ' + bucketFor(cov.count) + (cov.partial ? ' partial' : '');
+          }
+          if (dayStr === todayStr && inYear) cell.style.boxShadow = '0 0 0 1px var(--accent)';
+          if (inYear) {
+            cell.addEventListener('mouseenter', (e) => showTooltip(e, dayStr, cov));
+            cell.addEventListener('mousemove', positionTooltip);
+            cell.addEventListener('mouseleave', hideTooltip);
+          }
+          grid.appendChild(cell);
+        });
+      });
+    }
+
+    function renderLegend() {
+      const el = document.getElementById('calLegend');
+      el.innerHTML = '<span>Not fetched</span>' +
+        '<div class="cal-day not-fetched"></div>' +
+        '<span style="margin-left:10px;">Fewer plays</span>' +
+        ['b0', 'b1', 'b2', 'b3', 'b4'].map(b => `<div class="cal-day ${b}"></div>`).join('') +
+        '<span>More plays</span>' +
+        '<span style="margin-left:10px;display:inline-flex;align-items:center;gap:4px;">' +
+        '<div class="cal-day b2 partial"></div> still airing today</span>';
+    }
+
+    function showTooltip(e, dayStr, cov) {
+      const tip = document.getElementById('tooltip');
+      const label = new Date(dayStr + 'T12:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
+      if (!cov) {
+        tip.textContent = `${label} — not fetched`;
+      } else {
+        tip.textContent = `${label} — ${cov.count} play${cov.count === 1 ? '' : 's'}${cov.partial ? ' (so far, still airing)' : ''}`;
+      }
+      tip.style.display = 'block';
+      positionTooltip(e);
+    }
+
+    function positionTooltip(e) {
+      const tip = document.getElementById('tooltip');
+      tip.style.left = (e.clientX + 12) + 'px';
+      tip.style.top = (e.clientY + 12) + 'px';
+    }
+
+    function hideTooltip() {
+      document.getElementById('tooltip').style.display = 'none';
+    }
+
+    async function refreshCalendar() {
+      await loadCoverageMap();
+      renderCalendar();
+      renderLegend();
+    }
+
+    document.getElementById('calPrev').addEventListener('click', () => { calYear--; renderCalendar(); });
+    document.getElementById('calNext').addEventListener('click', () => { calYear++; renderCalendar(); });
+
+    // --- UI: fetch panel ---
+    const startInput = document.getElementById('startDate');
+    const endInput = document.getElementById('endDate');
+    const estimateEl = document.getElementById('estimate');
+
+    function setRange(start, end) {
+      startInput.value = start;
+      endInput.value = end;
+      updateEstimate();
+    }
+
+    function monthRange(offsetMonths) {
+      const now = new Date();
+      const y = now.getFullYear();
+      const m = now.getMonth() + offsetMonths;
+      const first = new Date(Date.UTC(y, m, 1));
+      const last = new Date(Date.UTC(y, m + 1, 0));
+      const fmt = (d) => `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}`;
+      return [fmt(first), fmt(last)];
+    }
+
+    document.querySelectorAll('.presets button').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const p = btn.dataset.preset;
+        const today = todayPacific();
+        if (p === 'today') setRange(today, today);
+        else if (p === '7') setRange(addDays(today, -6), today);
+        else if (p === '30') setRange(addDays(today, -29), today);
+        else if (p === 'month') setRange(...monthRange(0));
+        else if (p === 'lastmonth') setRange(...monthRange(-1));
+      });
+    });
+
+    function updateEstimate() {
+      const s = startInput.value, e = endInput.value;
+      if (!s || !e || s > e) { estimateEl.textContent = ''; return; }
+      const n = daysBetween(s, e).length;
+      estimateEl.textContent = `This will check ${n} day${n === 1 ? '' : 's'}, skipping any already covered (unless re-fetch is checked).`;
+    }
+
+    startInput.addEventListener('change', updateEstimate);
+    endInput.addEventListener('change', updateEstimate);
+
+    const fetchBtn = document.getElementById('fetchBtn');
+    const cancelBtn = document.getElementById('cancelBtn');
+    const progressWrap = document.getElementById('progressWrap');
+    const progressFill = document.getElementById('progressFill');
+    const progressStatus = document.getElementById('progressStatus');
+    const logEl = document.getElementById('log');
+
+    function logLine(text, cls) {
+      const line = document.createElement('div');
+      if (cls) line.className = cls;
+      line.textContent = text;
+      logEl.appendChild(line);
+      logEl.scrollTop = logEl.scrollHeight;
+    }
+
+    fetchBtn.addEventListener('click', async () => {
+      const s = startInput.value, e = endInput.value;
+      if (!s || !e) { alert('Pick a start and end date.'); return; }
+      if (s > e) { alert('Start date must be before end date.'); return; }
+
+      const force = document.getElementById('refetchCheck').checked;
+      const days = daysBetween(s, e);
+
+      cancelRequested = false;
+      fetchBtn.disabled = true;
+      cancelBtn.style.display = 'inline-block';
+      progressWrap.classList.add('active');
+      logEl.innerHTML = '';
+      progressFill.style.width = '0%';
+
+      let totalPlays = 0;
+      for (let i = 0; i < days.length; i++) {
+        if (cancelRequested) {
+          logLine('Cancelled.', 'err');
+          break;
+        }
+        const day = days[i];
+        progressStatus.textContent = `Fetching ${day} (${i + 1}/${days.length})… ${totalPlays} plays stored so far`;
+        progressFill.style.width = `${Math.round(((i) / days.length) * 100)}%`;
+        try {
+          const result = await fetchDay(day, force);
+          if (result.skipped) {
+            logLine(`${day}: already covered, skipped`);
+          } else {
+            totalPlays += result.count;
+            logLine(`${day}: ${result.count} play${result.count === 1 ? '' : 's'}${result.partial ? ' (in progress)' : ''}`, 'ok');
+          }
+        } catch (err) {
+          if (err.message === 'cancelled') {
+            logLine('Cancelled.', 'err');
+            break;
+          }
+          logLine(`${day}: failed — ${err.message}`, 'err');
+        }
+        progressFill.style.width = `${Math.round(((i + 1) / days.length) * 100)}%`;
+        await refreshStats();
+        await refreshCalendar();
+      }
+
+      progressStatus.textContent = `Done. ${totalPlays} new play${totalPlays === 1 ? '' : 's'} stored.`;
+      fetchBtn.disabled = false;
+      cancelBtn.style.display = 'none';
+    });
+
+    cancelBtn.addEventListener('click', () => {
+      cancelRequested = true;
+      progressStatus.textContent = 'Cancelling after the current request…';
+    });
+
+    // --- manage data: export / import / clear ---
+    document.getElementById('exportBtn').addEventListener('click', async () => {
+      const plays = await idbGetAll('plays');
+      const coverage = await idbGetAll('coverage');
+      const blob = new Blob([JSON.stringify({ plays, coverage }, null, 0)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `kexp-data-backup-${todayPacific()}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+    });
+
+    document.getElementById('importBtn').addEventListener('click', () => {
+      document.getElementById('importFile').click();
+    });
+
+    document.getElementById('importFile').addEventListener('change', async (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      try {
+        const text = await file.text();
+        const data = JSON.parse(text);
+        if (Array.isArray(data.plays)) await putPlays(data.plays);
+        if (Array.isArray(data.coverage)) {
+          for (const c of data.coverage) await idbPut('coverage', c);
+        }
+        await refreshStats();
+        await refreshCalendar();
+        alert(`Imported ${data.plays?.length || 0} plays and ${data.coverage?.length || 0} coverage entries.`);
+      } catch (err) {
+        alert('Could not read that file: ' + err.message);
+      }
+      e.target.value = '';
+    });
+
+    document.getElementById('clearBtn').addEventListener('click', async () => {
+      if (!confirm('This will permanently delete all KEXP data stored in this browser. Continue?')) return;
+      await idbClear('plays');
+      await idbClear('coverage');
+      await refreshStats();
+      await refreshCalendar();
+    });
+
+    // --- init ---
+    (async function init() {
+      db = await openDB();
+      await refreshStats();
+      await refreshCalendar();
+      const today = todayPacific();
+      setRange(addDays(today, -6), today);
+    })();
+  </script>
+</body>
+
+</html>
