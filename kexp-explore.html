@@ -282,6 +282,108 @@
       text-overflow: ellipsis;
     }
 
+    .rank-count-row.clickable {
+      cursor: pointer;
+    }
+
+    .rank-count-row.clickable:hover,
+    .rank-count-row.clickable:focus-visible {
+      color: var(--text);
+      text-decoration: underline;
+      text-underline-offset: 2px;
+    }
+
+    .modal-overlay {
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.6);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      z-index: 50;
+      padding: 20px;
+    }
+
+    .modal-overlay.open {
+      display: flex;
+    }
+
+    .modal-panel {
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      width: 480px;
+      max-width: 100%;
+      max-height: 75vh;
+      display: flex;
+      flex-direction: column;
+      box-shadow: 0 10px 40px rgba(0, 0, 0, 0.4);
+    }
+
+    .modal-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      padding: 14px 16px;
+      border-bottom: 1px solid var(--line);
+    }
+
+    .modal-title {
+      font-size: 1em;
+      margin: 0;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .modal-close {
+      background: none;
+      border: none;
+      color: var(--muted);
+      font-size: 1.4em;
+      line-height: 1;
+      cursor: pointer;
+      padding: 0 4px;
+      flex-shrink: 0;
+    }
+
+    .modal-close:hover {
+      color: var(--text);
+    }
+
+    .modal-body {
+      overflow-y: auto;
+      padding: 4px 16px 14px;
+    }
+
+    .modal-song-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 12px;
+      padding: 7px 0;
+      border-bottom: 1px solid var(--line);
+      font-size: 0.88em;
+    }
+
+    .modal-song-row:last-child {
+      border-bottom: none;
+    }
+
+    .modal-song-rank {
+      color: var(--muted);
+      font-size: 0.78em;
+      margin-right: 4px;
+    }
+
+    .modal-song-count {
+      color: var(--muted);
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+
     .empty-note {
       color: var(--muted);
       font-size: 0.85em;
@@ -455,6 +557,16 @@
     Reads the same locally-stored data as <a href="/kexp-data.html">the fetch page</a> — nothing here leaves this browser.
   </footer>
 
+  <div class="modal-overlay" id="songModal">
+    <div class="modal-panel" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+      <div class="modal-header">
+        <h3 class="modal-title" id="modalTitle"></h3>
+        <button class="modal-close" id="modalClose" aria-label="Close">&times;</button>
+      </div>
+      <div class="modal-body" id="modalBody"></div>
+    </div>
+  </div>
+
   <script>
     const DB_NAME = 'kexp-data';
     const DB_VERSION = 1;
@@ -569,8 +681,10 @@
             const aKey = (rec.artist_ids && rec.artist_ids[0]) ? 'id:' + rec.artist_ids[0] : 'name:' + rec.artist;
             const sKey = rec.recording_id ? 'id:' + rec.recording_id : 'name:' + rec.artist + '|' + rec.song;
             const artistEntry = bump(artistMap, aKey, rec.artist, null);
-            if (!artistEntry.songs) artistEntry.songs = new Set();
-            artistEntry.songs.add(sKey);
+            if (!artistEntry.songs) artistEntry.songs = new Map();
+            let artistSong = artistEntry.songs.get(sKey);
+            if (!artistSong) { artistSong = { label: rec.song, count: 0 }; artistEntry.songs.set(sKey, artistSong); }
+            artistSong.count++;
             bump(songMap, sKey, rec.song, rec.artist);
             if (rec.album) {
               const alKey = rec.release_group_id ? 'id:' + rec.release_group_id : 'name:' + rec.artist + '|' + rec.album;
@@ -585,6 +699,31 @@
 
     function topEntries(map, n) {
       return Array.from(map.values()).sort((a, b) => b.count - a.count).slice(0, n);
+    }
+
+    // --- artist songs modal ---
+    function openArtistSongsModal(artistEntry) {
+      document.getElementById('modalTitle').textContent = artistEntry.label;
+      const body = document.getElementById('modalBody');
+      body.innerHTML = '';
+      const songs = Array.from(artistEntry.songs.values()).sort((a, b) => b.count - a.count);
+      songs.forEach((s, i) => {
+        const row = document.createElement('div');
+        row.className = 'modal-song-row';
+        const label = document.createElement('div');
+        label.textContent = s.label || '(unknown)';
+        const count = document.createElement('div');
+        count.className = 'modal-song-count';
+        count.textContent = `${s.count.toLocaleString()} play${s.count === 1 ? '' : 's'}`;
+        row.appendChild(label);
+        row.appendChild(count);
+        body.appendChild(row);
+      });
+      document.getElementById('songModal').classList.add('open');
+    }
+
+    function closeArtistSongsModal() {
+      document.getElementById('songModal').classList.remove('open');
     }
 
     function renderRankList(el, entries) {
@@ -618,6 +757,16 @@
         countRow.textContent = entry.songs
           ? `${entry.count.toLocaleString()} play${entry.count === 1 ? '' : 's'} · ${entry.songs.size.toLocaleString()} song${entry.songs.size === 1 ? '' : 's'}`
           : entry.count.toLocaleString();
+        if (entry.songs) {
+          countRow.classList.add('clickable');
+          countRow.setAttribute('role', 'button');
+          countRow.tabIndex = 0;
+          countRow.title = `See songs played by ${entry.label}`;
+          countRow.addEventListener('click', () => openArtistSongsModal(entry));
+          countRow.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openArtistSongsModal(entry); }
+          });
+        }
         const track = document.createElement('div');
         track.className = 'rank-bar-track';
         const fill = document.createElement('div');
@@ -759,6 +908,16 @@
     });
 
     document.getElementById('topN').addEventListener('change', () => applyRange());
+
+    document.getElementById('modalClose').addEventListener('click', closeArtistSongsModal);
+    document.getElementById('songModal').addEventListener('click', (e) => {
+      if (e.target.id === 'songModal') closeArtistSongsModal();
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && document.getElementById('songModal').classList.contains('open')) {
+        closeArtistSongsModal();
+      }
+    });
 
     document.getElementById('prevPage').addEventListener('click', async () => {
       if (currentPage > 0) { currentPage--; await renderRawPage(currentKeyRange()); }
