@@ -252,6 +252,7 @@
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
+      min-height: 1.2em;
     }
 
     .rank-bar-track {
@@ -600,12 +601,12 @@
         labelEl.textContent = entry.label || '(unknown)';
         labelEl.title = entry.sub ? `${entry.label} — ${entry.sub}` : entry.label;
         main.appendChild(labelEl);
-        if (entry.sub) {
-          const subEl = document.createElement('div');
-          subEl.className = 'rank-sub';
-          subEl.textContent = entry.sub;
-          main.appendChild(subEl);
-        }
+        // Always reserve the sub-label line, even when this entry has none (e.g.
+        // artists have no sub-label), so rows stay aligned across the three panels.
+        const subEl = document.createElement('div');
+        subEl.className = 'rank-sub';
+        if (entry.sub) subEl.textContent = entry.sub;
+        main.appendChild(subEl);
         const countRow = document.createElement('div');
         countRow.className = 'rank-count-row';
         countRow.textContent = entry.count;
