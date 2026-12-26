@@ -277,6 +277,9 @@
       font-size: 0.72em;
       color: var(--muted);
       margin-top: -2px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
     }
 
     .empty-note {
@@ -546,6 +549,7 @@
       let entry = map.get(key);
       if (!entry) { entry = { label, sub, count: 0 }; map.set(key, entry); }
       entry.count++;
+      return entry;
     }
 
     function computeAnalysis(keyRange) {
@@ -563,8 +567,10 @@
           if (rec.play_type === 'trackplay' && rec.artist && rec.song) {
             total++;
             const aKey = (rec.artist_ids && rec.artist_ids[0]) ? 'id:' + rec.artist_ids[0] : 'name:' + rec.artist;
-            bump(artistMap, aKey, rec.artist, null);
             const sKey = rec.recording_id ? 'id:' + rec.recording_id : 'name:' + rec.artist + '|' + rec.song;
+            const artistEntry = bump(artistMap, aKey, rec.artist, null);
+            if (!artistEntry.songs) artistEntry.songs = new Set();
+            artistEntry.songs.add(sKey);
             bump(songMap, sKey, rec.song, rec.artist);
             if (rec.album) {
               const alKey = rec.release_group_id ? 'id:' + rec.release_group_id : 'name:' + rec.artist + '|' + rec.album;
@@ -609,7 +615,9 @@
         main.appendChild(subEl);
         const countRow = document.createElement('div');
         countRow.className = 'rank-count-row';
-        countRow.textContent = entry.count;
+        countRow.textContent = entry.songs
+          ? `${entry.count.toLocaleString()} play${entry.count === 1 ? '' : 's'} · ${entry.songs.size.toLocaleString()} song${entry.songs.size === 1 ? '' : 's'}`
+          : entry.count.toLocaleString();
         const track = document.createElement('div');
         track.className = 'rank-bar-track';
         const fill = document.createElement('div');
