@@ -1,0 +1,782 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <title>KEXP Playlist Explorer</title>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="description" content="Top songs, artists and albums from KEXP's playlist history, computed locally from browser-stored data." />
+  <meta property="og:title" content="KEXP Playlist Explorer" />
+  <meta property="og:description" content="Top songs, artists and albums from KEXP's playlist history." />
+  <link rel="icon" href="data:," />
+  <style>
+    :root {
+      --bg: #11161d;
+      --panel: #1a222c;
+      --panel-2: #212b37;
+      --line: #313e4d;
+      --text: #e8edf2;
+      --muted: #8a96a3;
+      --accent: #f4b740;
+      --good: #4CAF50;
+      --bad: #e74c3c;
+      --bar: #338ced;
+      font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      background: radial-gradient(1200px 800px at 50% -10%, #1c2531, var(--bg));
+      color: var(--text);
+      min-height: 100vh;
+      padding-bottom: 40px;
+    }
+
+    a { color: var(--accent); }
+
+    header.top {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      max-width: 980px;
+      margin: 0 auto;
+      padding: 28px 20px 10px;
+    }
+
+    header.top .back {
+      font-size: 0.85em;
+      color: var(--muted);
+      text-decoration: none;
+      margin-bottom: 6px;
+    }
+
+    header.top h1 {
+      margin: 0;
+      font-size: 1.8em;
+    }
+
+    header.top p {
+      margin: 4px 0 0;
+      color: var(--muted);
+      font-size: 0.95em;
+      max-width: 65ch;
+    }
+
+    main {
+      max-width: 980px;
+      margin: 0 auto;
+      padding: 10px 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+    }
+
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      padding: 18px 20px;
+    }
+
+    .card h2 {
+      margin: 0 0 14px;
+      font-size: 1.15em;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .card h2 .hint {
+      font-weight: normal;
+      color: var(--muted);
+      font-size: 0.8em;
+    }
+
+    .card h2 select {
+      margin-left: auto;
+      background: var(--panel-2);
+      border: 1px solid var(--line);
+      color: var(--text);
+      border-radius: 6px;
+      padding: 5px 8px;
+      font-family: inherit;
+      font-size: 0.85em;
+    }
+
+    .empty-state a { font-weight: 600; }
+
+    /* --- range controls --- */
+    .presets {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 14px;
+    }
+
+    .presets button {
+      background: var(--panel-2);
+      border: 1px solid var(--line);
+      color: var(--text);
+      border-radius: 20px;
+      padding: 6px 14px;
+      font-size: 0.85em;
+      cursor: pointer;
+    }
+
+    .presets button:hover { background: var(--line); }
+    .presets button.active {
+      background: var(--accent);
+      color: #1b1406;
+      border-color: var(--accent);
+      font-weight: 600;
+    }
+
+    .range-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .range-row label {
+      font-size: 0.85em;
+      color: var(--muted);
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+
+    input[type="date"] {
+      background: var(--panel-2);
+      border: 1px solid var(--line);
+      color: var(--text);
+      border-radius: 6px;
+      padding: 6px 8px;
+      font-family: inherit;
+    }
+
+    button.secondary {
+      background: transparent;
+      border: 1px solid var(--line);
+      color: var(--text);
+      border-radius: 8px;
+      padding: 8px 14px;
+      cursor: pointer;
+      font-size: 0.9em;
+    }
+
+    button.secondary:hover { background: var(--panel-2); }
+    button.secondary:disabled { opacity: 0.4; cursor: not-allowed; }
+
+    .range-status {
+      margin-top: 10px;
+      font-size: 0.85em;
+      color: var(--muted);
+    }
+
+    /* --- overview stats --- */
+    .stats {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+      gap: 12px;
+    }
+
+    .stat {
+      background: var(--panel-2);
+      border-radius: 10px;
+      padding: 10px 14px;
+    }
+
+    .stat .value {
+      font-size: 1.3em;
+      font-weight: 600;
+    }
+
+    .stat .label {
+      color: var(--muted);
+      font-size: 0.78em;
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+    }
+
+    /* --- top-N rank lists --- */
+    .top-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      gap: 20px;
+    }
+
+    .top-panel h3 {
+      margin: 0 0 10px;
+      font-size: 0.95em;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+    }
+
+    .rank-list {
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+    }
+
+    .rank-row {
+      display: grid;
+      grid-template-columns: 1.6em 1fr auto;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .rank-num {
+      color: var(--muted);
+      font-size: 0.78em;
+      text-align: right;
+    }
+
+    .rank-main {
+      min-width: 0;
+    }
+
+    .rank-label {
+      font-size: 0.88em;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .rank-sub {
+      font-size: 0.75em;
+      color: var(--muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .rank-bar-track {
+      grid-column: 2 / 4;
+      height: 7px;
+      background: var(--panel-2);
+      border-radius: 4px;
+      overflow: hidden;
+      position: relative;
+    }
+
+    .rank-bar-fill {
+      height: 100%;
+      background: var(--bar);
+      border-radius: 4px;
+    }
+
+    .rank-count-row {
+      grid-column: 2 / 4;
+      display: flex;
+      justify-content: flex-end;
+      font-size: 0.72em;
+      color: var(--muted);
+      margin-top: -2px;
+    }
+
+    .empty-note {
+      color: var(--muted);
+      font-size: 0.85em;
+    }
+
+    /* --- raw table --- */
+    .raw-table-wrap {
+      overflow-x: auto;
+    }
+
+    table.raw-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.85em;
+    }
+
+    table.raw-table th {
+      text-align: left;
+      color: var(--muted);
+      font-weight: 600;
+      font-size: 0.78em;
+      text-transform: uppercase;
+      letter-spacing: 0.02em;
+      padding: 6px 10px;
+      border-bottom: 1px solid var(--line);
+      white-space: nowrap;
+    }
+
+    table.raw-table td {
+      padding: 7px 10px;
+      border-bottom: 1px solid var(--panel-2);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      max-width: 220px;
+    }
+
+    table.raw-table tr:hover td { background: var(--panel-2); }
+
+    .flag-badge {
+      display: inline-block;
+      font-size: 0.72em;
+      padding: 1px 6px;
+      border-radius: 10px;
+      background: var(--panel-2);
+      border: 1px solid var(--line);
+      color: var(--muted);
+      margin-right: 4px;
+    }
+
+    .pager {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 14px;
+      margin-top: 14px;
+      font-size: 0.85em;
+      color: var(--muted);
+    }
+
+    .loading {
+      color: var(--muted);
+      font-size: 0.85em;
+      font-style: italic;
+    }
+
+    footer {
+      max-width: 980px;
+      margin: 10px auto 0;
+      padding: 10px 20px;
+      color: var(--muted);
+      font-size: 0.82em;
+    }
+  </style>
+</head>
+
+<body>
+  <header class="top">
+    <a class="back" href="/kexp-data.html">← Fetch more data</a>
+    <h1>KEXP Playlist Explorer</h1>
+    <p>Top songs, artists and albums from what's been fetched into this browser, for whatever time range you pick, plus a raw browsable list.</p>
+  </header>
+
+  <main>
+    <section class="card empty-state" id="emptyState" style="display:none;">
+      <h2>No data yet</h2>
+      <p>This browser doesn't have any KEXP playlist data stored. <a href="/kexp-data.html">Fetch some first →</a></p>
+    </section>
+
+    <div id="appBody" style="display:none; flex-direction: column; gap: 20px;">
+      <section class="card">
+        <h2>Time range</h2>
+        <div class="presets">
+          <button data-preset="today">Today</button>
+          <button data-preset="7">Last 7 days</button>
+          <button data-preset="30">Last 30 days</button>
+          <button data-preset="month">This month</button>
+          <button data-preset="lastmonth">Last month</button>
+          <button data-preset="all">All time</button>
+        </div>
+        <div class="range-row">
+          <label>Start date <input type="date" id="startDate"></label>
+          <label>End date <input type="date" id="endDate"></label>
+          <button class="secondary" id="applyBtn">Apply</button>
+        </div>
+        <div class="range-status" id="rangeStatus"></div>
+      </section>
+
+      <section class="card">
+        <h2>Overview</h2>
+        <div class="stats">
+          <div class="stat"><div class="value" id="statPlays">–</div><div class="label">Plays in range</div></div>
+          <div class="stat"><div class="value" id="statArtists">–</div><div class="label">Unique artists</div></div>
+          <div class="stat"><div class="value" id="statSongs">–</div><div class="label">Unique songs</div></div>
+          <div class="stat"><div class="value" id="statAlbums">–</div><div class="label">Unique albums</div></div>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2>Top plays <span class="hint">by play count in range</span>
+          <select id="topN">
+            <option value="10">Top 10</option>
+            <option value="20" selected>Top 20</option>
+            <option value="50">Top 50</option>
+          </select>
+        </h2>
+        <div class="top-grid">
+          <div class="top-panel">
+            <h3>Songs</h3>
+            <div class="rank-list" id="topSongs"></div>
+          </div>
+          <div class="top-panel">
+            <h3>Artists</h3>
+            <div class="rank-list" id="topArtists"></div>
+          </div>
+          <div class="top-panel">
+            <h3>Albums</h3>
+            <div class="rank-list" id="topAlbums"></div>
+          </div>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2>Raw list <span class="hint">newest first</span></h2>
+        <div class="raw-table-wrap">
+          <table class="raw-table">
+            <thead>
+              <tr>
+                <th>Aired</th>
+                <th>Artist</th>
+                <th>Song</th>
+                <th>Album</th>
+                <th>Label</th>
+                <th>Rotation</th>
+                <th>Flags</th>
+              </tr>
+            </thead>
+            <tbody id="rawBody"></tbody>
+          </table>
+        </div>
+        <div class="pager">
+          <button class="secondary" id="prevPage">‹ Prev</button>
+          <span id="pageStatus"></span>
+          <button class="secondary" id="nextPage">Next ›</button>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <footer>
+    Reads the same locally-stored data as <a href="/kexp-data.html">the fetch page</a> — nothing here leaves this browser.
+  </footer>
+
+  <script>
+    const DB_NAME = 'kexp-data';
+    const DB_VERSION = 1;
+    const RAW_PAGE_SIZE = 50;
+    let db;
+
+    function openDB() {
+      return new Promise((resolve, reject) => {
+        const req = indexedDB.open(DB_NAME, DB_VERSION);
+        req.onupgradeneeded = (e) => {
+          const d = e.target.result;
+          if (!d.objectStoreNames.contains('plays')) {
+            const store = d.createObjectStore('plays', { keyPath: 'id' });
+            store.createIndex('airdate', 'airdate', { unique: false });
+          }
+          if (!d.objectStoreNames.contains('coverage')) {
+            d.createObjectStore('coverage', { keyPath: 'date' });
+          }
+        };
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
+      });
+    }
+
+    function idbCount(storeName) {
+      return new Promise((resolve, reject) => {
+        const req = db.transaction(storeName, 'readonly').objectStore(storeName).count();
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
+      });
+    }
+
+    // --- date / timezone helpers (mirrors kexp-data.html) ---
+    function pad(n) { return String(n).padStart(2, '0'); }
+
+    function todayPacific() {
+      return new Date().toLocaleDateString('en-CA', { timeZone: 'America/Los_Angeles' });
+    }
+
+    function addDays(dayStr, n) {
+      const [y, m, d] = dayStr.split('-').map(Number);
+      const dt = new Date(Date.UTC(y, m - 1, d));
+      dt.setUTCDate(dt.getUTCDate() + n);
+      return `${dt.getUTCFullYear()}-${pad(dt.getUTCMonth() + 1)}-${pad(dt.getUTCDate())}`;
+    }
+
+    function pacificOffsetFor(dayStr) {
+      const probe = new Date(dayStr + 'T12:00:00Z');
+      const parts = new Intl.DateTimeFormat('en-US', {
+        timeZone: 'America/Los_Angeles',
+        timeZoneName: 'longOffset'
+      }).formatToParts(probe);
+      const part = parts.find(p => p.type === 'timeZoneName');
+      return part.value.replace('GMT', '') || '-08:00';
+    }
+
+    function dayBoundaryISO(dayStr) {
+      return `${dayStr}T00:00:00${pacificOffsetFor(dayStr)}`;
+    }
+
+    function monthRange(offsetMonths) {
+      const today = todayPacific();
+      const [ty, tm] = today.split('-').map(Number);
+      const m = tm - 1 + offsetMonths;
+      const first = new Date(Date.UTC(ty, m, 1));
+      const last = new Date(Date.UTC(ty, m + 1, 0));
+      const fmt = (d) => `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}`;
+      let end = fmt(last);
+      if (end > today) end = today;
+      return [fmt(first), end];
+    }
+
+    // --- range state ---
+    let allTime = true;
+
+    function currentKeyRange() {
+      const s = startInput.value, e = endInput.value;
+      if (!s || !e) return null; // all time
+      const lower = dayBoundaryISO(s);
+      const upper = dayBoundaryISO(addDays(e, 1));
+      return IDBKeyRange.bound(lower, upper, false, true);
+    }
+
+    function rangeStatusText() {
+      const s = startInput.value, e = endInput.value;
+      if (!s || !e) return 'Showing: all time';
+      return `Showing: ${s} to ${e}`;
+    }
+
+    // --- analysis: single cursor pass over the range, tallying songs/artists/albums ---
+    function bump(map, key, label, sub) {
+      let entry = map.get(key);
+      if (!entry) { entry = { label, sub, count: 0 }; map.set(key, entry); }
+      entry.count++;
+    }
+
+    function computeAnalysis(keyRange) {
+      return new Promise((resolve, reject) => {
+        const idx = db.transaction('plays', 'readonly').objectStore('plays').index('airdate');
+        const req = idx.openCursor(keyRange, 'next');
+        let total = 0;
+        const artistMap = new Map();
+        const songMap = new Map();
+        const albumMap = new Map();
+        req.onsuccess = () => {
+          const cursor = req.result;
+          if (!cursor) { resolve({ total, artistMap, songMap, albumMap }); return; }
+          const rec = cursor.value;
+          if (rec.play_type === 'trackplay' && rec.artist && rec.song) {
+            total++;
+            const aKey = (rec.artist_ids && rec.artist_ids[0]) ? 'id:' + rec.artist_ids[0] : 'name:' + rec.artist;
+            bump(artistMap, aKey, rec.artist, null);
+            const sKey = rec.recording_id ? 'id:' + rec.recording_id : 'name:' + rec.artist + '|' + rec.song;
+            bump(songMap, sKey, rec.song, rec.artist);
+            if (rec.album) {
+              const alKey = rec.release_group_id ? 'id:' + rec.release_group_id : 'name:' + rec.artist + '|' + rec.album;
+              bump(albumMap, alKey, rec.album, rec.artist);
+            }
+          }
+          cursor.continue();
+        };
+        req.onerror = () => reject(req.error);
+      });
+    }
+
+    function topEntries(map, n) {
+      return Array.from(map.values()).sort((a, b) => b.count - a.count).slice(0, n);
+    }
+
+    function renderRankList(el, entries) {
+      el.innerHTML = '';
+      if (!entries.length) {
+        el.innerHTML = '<div class="empty-note">Nothing in this range.</div>';
+        return;
+      }
+      const max = entries[0].count;
+      entries.forEach((entry, i) => {
+        const row = document.createElement('div');
+        row.className = 'rank-row';
+        const num = document.createElement('div');
+        num.className = 'rank-num';
+        num.textContent = (i + 1) + '.';
+        const main = document.createElement('div');
+        main.className = 'rank-main';
+        const labelEl = document.createElement('div');
+        labelEl.className = 'rank-label';
+        labelEl.textContent = entry.label || '(unknown)';
+        labelEl.title = entry.sub ? `${entry.label} — ${entry.sub}` : entry.label;
+        main.appendChild(labelEl);
+        if (entry.sub) {
+          const subEl = document.createElement('div');
+          subEl.className = 'rank-sub';
+          subEl.textContent = entry.sub;
+          main.appendChild(subEl);
+        }
+        const countRow = document.createElement('div');
+        countRow.className = 'rank-count-row';
+        countRow.textContent = entry.count;
+        const track = document.createElement('div');
+        track.className = 'rank-bar-track';
+        const fill = document.createElement('div');
+        fill.className = 'rank-bar-fill';
+        fill.style.width = `${Math.max(2, Math.round((entry.count / max) * 100))}%`;
+        track.appendChild(fill);
+        row.appendChild(num);
+        row.appendChild(main);
+        row.appendChild(document.createElement('div')); // spacer for grid col 3
+        row.appendChild(track);
+        row.appendChild(countRow);
+        el.appendChild(row);
+      });
+    }
+
+    function renderOverview(result) {
+      document.getElementById('statPlays').textContent = result.total.toLocaleString();
+      document.getElementById('statArtists').textContent = result.artistMap.size.toLocaleString();
+      document.getElementById('statSongs').textContent = result.songMap.size.toLocaleString();
+      document.getElementById('statAlbums').textContent = result.albumMap.size.toLocaleString();
+    }
+
+    // --- raw paged list ---
+    let currentPage = 0;
+    let lastTotal = 0;
+
+    function fetchRawPage(keyRange, offset, limit) {
+      return new Promise((resolve, reject) => {
+        const idx = db.transaction('plays', 'readonly').objectStore('plays').index('airdate');
+        const req = idx.openCursor(keyRange, 'prev'); // newest first
+        const results = [];
+        let seen = 0;
+        req.onsuccess = () => {
+          const cursor = req.result;
+          if (!cursor) { resolve(results); return; }
+          if (cursor.value.play_type === 'trackplay') {
+            if (seen >= offset) results.push(cursor.value);
+            seen++;
+          }
+          if (results.length >= limit) { resolve(results); return; }
+          cursor.continue();
+        };
+        req.onerror = () => reject(req.error);
+      });
+    }
+
+    function formatAirdate(airdate) {
+      // e.g. "2026-11-05T14:45:46-08:00" -> "Nov 5, 2:45 PM"
+      const d = new Date(airdate);
+      return d.toLocaleString('en-US', {
+        month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit',
+        timeZone: 'America/Los_Angeles'
+      });
+    }
+
+    function renderRawRows(rows) {
+      const body = document.getElementById('rawBody');
+      body.innerHTML = '';
+      if (!rows.length) {
+        body.innerHTML = '<tr><td colspan="7" class="empty-note">Nothing in this range.</td></tr>';
+        return;
+      }
+      rows.forEach(rec => {
+        const tr = document.createElement('tr');
+        const flags = [];
+        if (rec.is_local) flags.push('Local');
+        if (rec.is_request) flags.push('Request');
+        if (rec.is_live) flags.push('Live');
+        tr.innerHTML = `
+          <td>${formatAirdate(rec.airdate)}</td>
+          <td title="${rec.artist || ''}">${rec.artist || ''}</td>
+          <td title="${rec.song || ''}">${rec.song || ''}</td>
+          <td title="${rec.album || ''}">${rec.album || ''}</td>
+          <td title="${(rec.labels || []).join(', ')}">${(rec.labels || []).join(', ')}</td>
+          <td>${rec.rotation_status || '—'}</td>
+          <td>${flags.map(f => `<span class="flag-badge">${f}</span>`).join('')}</td>
+        `;
+        body.appendChild(tr);
+      });
+    }
+
+    function updatePager() {
+      const totalPages = Math.max(1, Math.ceil(lastTotal / RAW_PAGE_SIZE));
+      document.getElementById('pageStatus').textContent = `Page ${currentPage + 1} of ${totalPages} (${lastTotal.toLocaleString()} plays)`;
+      document.getElementById('prevPage').disabled = currentPage <= 0;
+      document.getElementById('nextPage').disabled = currentPage >= totalPages - 1;
+    }
+
+    async function renderRawPage(keyRange) {
+      const rows = await fetchRawPage(keyRange, currentPage * RAW_PAGE_SIZE, RAW_PAGE_SIZE);
+      renderRawRows(rows);
+      updatePager();
+    }
+
+    // --- main apply flow ---
+    const startInput = document.getElementById('startDate');
+    const endInput = document.getElementById('endDate');
+    const rangeStatus = document.getElementById('rangeStatus');
+
+    async function applyRange() {
+      rangeStatus.textContent = 'Computing…';
+      const keyRange = currentKeyRange();
+      const result = await computeAnalysis(keyRange);
+      renderOverview(result);
+      const n = Number(document.getElementById('topN').value);
+      renderRankList(document.getElementById('topSongs'), topEntries(result.songMap, n));
+      renderRankList(document.getElementById('topArtists'), topEntries(result.artistMap, n));
+      renderRankList(document.getElementById('topAlbums'), topEntries(result.albumMap, n));
+      lastTotal = result.total;
+      currentPage = 0;
+      await renderRawPage(keyRange);
+      rangeStatus.textContent = rangeStatusText();
+    }
+
+    function setActivePreset(name) {
+      document.querySelectorAll('.presets button').forEach(b => {
+        b.classList.toggle('active', b.dataset.preset === name);
+      });
+    }
+
+    document.querySelectorAll('.presets button').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const p = btn.dataset.preset;
+        const today = todayPacific();
+        if (p === 'today') { startInput.value = today; endInput.value = today; }
+        else if (p === '7') { startInput.value = addDays(today, -6); endInput.value = today; }
+        else if (p === '30') { startInput.value = addDays(today, -29); endInput.value = today; }
+        else if (p === 'month') { const [s, e] = monthRange(0); startInput.value = s; endInput.value = e; }
+        else if (p === 'lastmonth') { const [s, e] = monthRange(-1); startInput.value = s; endInput.value = e; }
+        else if (p === 'all') { startInput.value = ''; endInput.value = ''; }
+        setActivePreset(p);
+        applyRange();
+      });
+    });
+
+    document.getElementById('applyBtn').addEventListener('click', () => {
+      setActivePreset(null);
+      applyRange();
+    });
+
+    document.getElementById('topN').addEventListener('change', () => applyRange());
+
+    document.getElementById('prevPage').addEventListener('click', async () => {
+      if (currentPage > 0) { currentPage--; await renderRawPage(currentKeyRange()); }
+    });
+    document.getElementById('nextPage').addEventListener('click', async () => {
+      const totalPages = Math.max(1, Math.ceil(lastTotal / RAW_PAGE_SIZE));
+      if (currentPage < totalPages - 1) { currentPage++; await renderRawPage(currentKeyRange()); }
+    });
+
+    // --- init ---
+    (async function init() {
+      db = await openDB();
+      const count = await idbCount('plays');
+      if (count === 0) {
+        document.getElementById('emptyState').style.display = 'block';
+        return;
+      }
+      document.getElementById('appBody').style.display = 'flex';
+      const today = todayPacific();
+      startInput.max = today;
+      endInput.max = today;
+      startInput.value = addDays(today, -29);
+      endInput.value = today;
+      setActivePreset('30');
+      await applyRange();
+    })();
+  </script>
+</body>
+
+</html>
