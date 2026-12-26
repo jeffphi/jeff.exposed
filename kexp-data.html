@@ -390,6 +390,76 @@
     .bootstrap-note.ok { color: var(--good); }
     .bootstrap-note.err { color: var(--bad); }
 
+    .modal-overlay {
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.6);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      z-index: 50;
+      padding: 20px;
+    }
+
+    .modal-overlay.open {
+      display: flex;
+    }
+
+    .modal-panel {
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      width: 420px;
+      max-width: 100%;
+      display: flex;
+      flex-direction: column;
+      box-shadow: 0 10px 40px rgba(0, 0, 0, 0.4);
+    }
+
+    .modal-header {
+      padding: 16px 18px 0;
+    }
+
+    .modal-title {
+      font-size: 1em;
+      margin: 0;
+    }
+
+    .modal-body {
+      padding: 14px 18px 18px;
+    }
+
+    .bootstrap-progress-track {
+      height: 8px;
+      background: var(--panel-2);
+      border-radius: 4px;
+      overflow: hidden;
+      margin-bottom: 10px;
+    }
+
+    .bootstrap-progress-fill {
+      height: 100%;
+      width: 0%;
+      background: var(--accent);
+      border-radius: 4px;
+      transition: width 0.15s ease;
+    }
+
+    .bootstrap-progress-fill.indeterminate {
+      width: 40% !important;
+      animation: bootstrap-indeterminate 1.1s ease-in-out infinite;
+    }
+
+    @keyframes bootstrap-indeterminate {
+      0% { margin-left: -40%; }
+      100% { margin-left: 100%; }
+    }
+
+    .bootstrap-progress-status {
+      font-size: 0.85em;
+      color: var(--muted);
+    }
+
     /* --- manage data --- */
     .manage-row {
       display: flex;
@@ -413,6 +483,20 @@
 </head>
 
 <body>
+  <div class="modal-overlay" id="bootstrapModal">
+    <div class="modal-panel" role="dialog" aria-modal="true" aria-labelledby="bootstrapModalTitle">
+      <div class="modal-header">
+        <h3 class="modal-title" id="bootstrapModalTitle">Loading pre-staged history…</h3>
+      </div>
+      <div class="modal-body">
+        <div class="bootstrap-progress-track">
+          <div class="bootstrap-progress-fill" id="bootstrapProgressFill"></div>
+        </div>
+        <div class="bootstrap-progress-status" id="bootstrapProgressStatus">Checking for pre-staged data…</div>
+      </div>
+    </div>
+  </div>
+
   <header class="top">
     <a class="back" href="/index.html">← jeff.exposed</a>
     <h1>KEXP Playlist Data</h1>
@@ -571,7 +655,7 @@
       return new Date(airdate).toLocaleDateString('en-CA', { timeZone: 'America/Los_Angeles' });
     }
 
-    async function importBootstrapIfNeeded(noteFn) {
+    async function importBootstrapIfNeeded(noteFn, progressFn) {
       let manifest;
       try {
         const res = await fetch('/kexp/bootstrap-manifest.json');
@@ -586,15 +670,38 @@
       const missingDays = manifest.days.filter(d => !localDates.has(d.date));
       if (missingDays.length === 0) return { imported: 0 };
 
-      noteFn(`Found ${missingDays.length.toLocaleString()} day(s) in the pre-staged bootstrap not yet in this browser. Downloading…`);
+      // Only now do we know there's real work to do, so the progress modal
+      // never flashes open for a browser that's already fully caught up.
+      progressFn(`Downloading pre-staged history (${missingDays.length.toLocaleString()} day(s))…`);
       const res = await fetch('/kexp/bootstrap-data.json.gz');
       if (!res.ok || !res.body) throw new Error(`bootstrap fetch failed (${res.status})`);
-      const decompressed = res.body.pipeThrough(new DecompressionStream('gzip'));
+
+      // Track real download progress by counting bytes as they stream through,
+      // before handing them on to decompression -- the download (not the fast
+      // CPU-bound decompress/parse/insert that follows) is what can take a while.
+      const total = Number(res.headers.get('content-length')) || 0;
+      let loaded = 0;
+      const progressTap = new TransformStream({
+        transform(chunk, controller) {
+          loaded += chunk.byteLength;
+          const mb = (n) => (n / 1e6).toFixed(1);
+          if (total) {
+            progressFn(`Downloading pre-staged history… ${mb(loaded)} / ${mb(total)} MB`, Math.min(99, Math.round((loaded / total) * 100)));
+          } else {
+            progressFn(`Downloading pre-staged history… ${mb(loaded)} MB`);
+          }
+          controller.enqueue(chunk);
+        }
+      });
+      const decompressed = res.body.pipeThrough(progressTap).pipeThrough(new DecompressionStream('gzip'));
       const text = await new Response(decompressed).text();
+
+      progressFn('Parsing pre-staged data…', 100);
       const data = JSON.parse(text);
 
       const missingDateSet = new Set(missingDays.map(d => d.date));
       const playsToInsert = data.plays.filter(p => missingDateSet.has(airdateToPacificDay(p.airdate)));
+      progressFn(`Importing ${playsToInsert.length.toLocaleString()} plays across ${missingDays.length.toLocaleString()} day(s)…`, 100);
       await putPlays(playsToInsert);
       for (const d of missingDays) {
         await idbPut('coverage', { date: d.date, count: d.count, fetchedAt: Date.now(), partial: d.partial });
@@ -1007,14 +1114,32 @@
         noteEl.className = 'bootstrap-note' + (cls ? ' ' + cls : '');
         noteEl.style.display = 'block';
       };
+
+      const bootstrapModal = document.getElementById('bootstrapModal');
+      const progressFill = document.getElementById('bootstrapProgressFill');
+      const progressStatusEl = document.getElementById('bootstrapProgressStatus');
+      const showProgress = (text, pct) => {
+        bootstrapModal.classList.add('open');
+        progressStatusEl.textContent = text;
+        if (typeof pct === 'number') {
+          progressFill.classList.remove('indeterminate');
+          progressFill.style.width = Math.max(0, Math.min(100, pct)) + '%';
+        } else {
+          progressFill.classList.add('indeterminate');
+        }
+      };
+      const hideProgress = () => bootstrapModal.classList.remove('open');
+
       try {
-        const result = await importBootstrapIfNeeded(showNote);
+        const result = await importBootstrapIfNeeded(showNote, showProgress);
         if (result && result.imported > 0) {
           await refreshStats();
           await refreshCalendar();
         }
       } catch (err) {
         showNote(`Bootstrap import failed: ${err.message}`, 'err');
+      } finally {
+        hideProgress();
       }
     })();
   </script>
