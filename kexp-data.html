@@ -597,6 +597,7 @@
     let cancelRequested = false;
 
     async function fetchDay(dayStr, force) {
+      if (dayStr > todayPacific()) return { future: true };
       if (!force) {
         const existing = await idbGet('coverage', dayStr);
         if (existing && !existing.partial) return { skipped: true };
@@ -618,7 +619,7 @@
         url = data.next;
         if (url) await sleep(200);
       }
-      const partial = dayStr >= todayPacific();
+      const partial = dayStr === todayPacific();
       await idbPut('coverage', { date: dayStr, count, fetchedAt: Date.now(), partial });
       return { count, partial, skipped: false };
     }
@@ -771,13 +772,15 @@
     }
 
     function monthRange(offsetMonths) {
-      const now = new Date();
-      const y = now.getFullYear();
-      const m = now.getMonth() + offsetMonths;
-      const first = new Date(Date.UTC(y, m, 1));
-      const last = new Date(Date.UTC(y, m + 1, 0));
+      const today = todayPacific();
+      const [ty, tm] = today.split('-').map(Number);
+      const m = tm - 1 + offsetMonths;
+      const first = new Date(Date.UTC(ty, m, 1));
+      const last = new Date(Date.UTC(ty, m + 1, 0));
       const fmt = (d) => `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}`;
-      return [fmt(first), fmt(last)];
+      let end = fmt(last);
+      if (end > today) end = today; // clamp "this month" to today, not into the future
+      return [fmt(first), end];
     }
 
     document.querySelectorAll('.presets button').forEach(btn => {
@@ -843,7 +846,9 @@
         progressFill.style.width = `${Math.round(((i) / days.length) * 100)}%`;
         try {
           const result = await fetchDay(day, force);
-          if (result.skipped) {
+          if (result.future) {
+            logLine(`${day}: in the future, not fetched`);
+          } else if (result.skipped) {
             logLine(`${day}: already covered, skipped`);
           } else {
             totalPlays += result.count;
@@ -921,6 +926,8 @@
       await refreshStats();
       await refreshCalendar();
       const today = todayPacific();
+      startInput.max = today;
+      endInput.max = today;
       setRange(addDays(today, -6), today);
     })();
   </script>
