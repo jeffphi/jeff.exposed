@@ -195,6 +195,17 @@
     .cal-day.b3 { background: var(--seq-3); }
     .cal-day.b4 { background: var(--seq-4); }
 
+    .cal-day.today { box-shadow: 0 0 0 1px var(--accent); }
+
+    /* Vertical separator marking where each month starts -- box-shadow so it
+       doesn't add to the element's box and shift the fixed-width columns. */
+    .cal-day.month-start, .cal-month-label.month-start {
+      box-shadow: -3px 0 0 0 var(--line);
+    }
+    .cal-day.today.month-start {
+      box-shadow: 0 0 0 1px var(--accent), -3px 0 0 0 var(--line);
+    }
+
     .cal-legend {
       display: flex;
       align-items: center;
@@ -682,19 +693,19 @@
       let lastMonth = -1;
 
       weeks.forEach(week => {
-        const col = document.createElement('div');
-        col.style.display = 'contents';
-
         const firstOfMonth = week.find(d => d.endsWith('-01'));
+        let isMonthStart = false;
         const label = document.createElement('div');
         label.className = 'cal-month-label';
         if (firstOfMonth) {
           const m = Number(firstOfMonth.slice(5, 7)) - 1;
           if (m !== lastMonth) {
-            label.textContent = new Date(Date.UTC(2000, m, 1)).toLocaleString('en-US', { month: 'short' });
+            label.textContent = new Date(Date.UTC(2000, m, 1)).toLocaleString('en-US', { month: 'short', timeZone: 'UTC' });
             lastMonth = m;
+            isMonthStart = true;
           }
         }
+        if (isMonthStart) label.classList.add('month-start');
         grid.appendChild(label);
 
         week.forEach(dayStr => {
@@ -709,7 +720,8 @@
           } else {
             cell.className = 'cal-day ' + bucketFor(cov.count) + (cov.partial ? ' partial' : '');
           }
-          if (dayStr === todayStr && inYear) cell.style.boxShadow = '0 0 0 1px var(--accent)';
+          if (dayStr === todayStr && inYear) cell.classList.add('today');
+          if (isMonthStart && inYear) cell.classList.add('month-start');
           if (inYear) {
             cell.addEventListener('mouseenter', (e) => showTooltip(e, dayStr, cov));
             cell.addEventListener('mousemove', positionTooltip);
